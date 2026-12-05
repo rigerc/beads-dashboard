@@ -34,6 +34,13 @@ function countOpenIssues(issues: ISsue[], projectName: string): number {
   return issues.filter((issue) => issue.project === projectName && issue.status !== "closed").length;
 }
 
+function findLastUpdatedAt(issues: ISsue[], projectName: string): string | undefined {
+  return issues
+    .filter((issue) => issue.project === projectName)
+    .map((issue) => issue.updated_at)
+    .reduce<string | undefined>((latest, updatedAt) => (latest === undefined || updatedAt > latest ? updatedAt : latest), undefined);
+}
+
 function computeStats(issues: ISsue[]) {
   const open = issues.filter((issue) => issue.status === "open").length;
   const inProgress = issues.filter((issue) => issue.status === "in_progress").length;
@@ -71,6 +78,7 @@ function buildProjects(projectCatalog: IProject[], issues: ISsue[]): IProject[] 
   return projectCatalog.map((project) => ({
     ...project,
     issueCount: countOpenIssues(issues, project.name),
+    lastUpdatedAt: findLastUpdatedAt(issues, project.name),
   }));
 }
 

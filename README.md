@@ -12,7 +12,7 @@ A web dashboard for [beads](https://github.com/steveyegge/beads), the local-firs
 
 - Multi-project issue browsing through the `bd` CLI
 - Built-in project manager for adding and persisting local project paths
-- Sidebar project sorting by name or open-issue count, remembered per browser
+- Sidebar project sorting by name, most recent change or open-issue count, remembered per browser
 - Issue listing, details, statistics, labels, and edits routed through `bd`
 - List and Kanban views
 - Inline editing for titles, descriptions, notes, labels, and due dates

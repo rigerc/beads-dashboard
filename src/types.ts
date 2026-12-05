@@ -2,6 +2,8 @@ export interface IProject {
   name: string;
   path: string;
   issueCount?: number;
+  /** ISO timestamp of the project's most recently updated issue. */
+  lastUpdatedAt?: string;
 }
 
 export interface IConfiguredProjectSetting {

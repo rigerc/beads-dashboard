@@ -106,9 +106,18 @@ function projectOrder(canvasElement: HTMLElement): string[] {
     .map((text) => text.replace(/[0-9].*$/, "").replace(/open$/, "").trim());
 }
 
+// gamma changed most recently, then alpha; beta has no recorded change and sorts last under "Recently changed".
+const LAST_UPDATED_AT_BY_PROJECT: Record<string, string | undefined> = {
+  alpha: "2026-03-02T09:00:00Z",
+  gamma: "2026-03-03T09:00:00Z",
+};
+
 export const SortedProjects: Story = {
   args: {
-    projects: dashboardStoryFixtures.projects,
+    projects: dashboardStoryFixtures.projects.map((project) => ({
+      ...project,
+      lastUpdatedAt: LAST_UPDATED_AT_BY_PROJECT[project.name],
+    })),
     selectedProject: null,
     onSelectProject: fn(),
     onRefresh: fn(),
@@ -138,6 +147,12 @@ export const SortedProjects: Story = {
         expect(projectOrder(canvasElement)).toEqual(["alpha", "beta", "gamma"]);
       });
       await expect(window.localStorage.getItem("projectSortOrder")).toBe("issues-desc");
+
+      await chooseSortOrder("Recently changed");
+      await waitFor(() => {
+        expect(projectOrder(canvasElement)).toEqual(["gamma", "alpha", "beta"]);
+      });
+      await expect(window.localStorage.getItem("projectSortOrder")).toBe("updated-desc");
     } finally {
       await chooseSortOrder("Name (A–Z)");
       restoreFetch();

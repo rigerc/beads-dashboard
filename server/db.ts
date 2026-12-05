@@ -69,6 +69,8 @@ export interface IProject {
   name: string;
   path: string;
   issueCount?: number;
+  /** `updated_at` of the most recently changed issue (any status), or undefined when the project has none. */
+  lastUpdatedAt?: string;
 }
 
 export interface IIssue {
@@ -503,12 +505,28 @@ export async function getIssue(projectPath: string, issueId: string): Promise<II
 export async function getProjectStats(projects: IProject[]): Promise<IProject[]> {
   return Promise.all(
     projects.map(async (project) => {
-      const summary = await getStatusSummary(project.path);
+      const [summary, lastUpdatedAt] = await Promise.all([
+        getStatusSummary(project.path),
+        getLastUpdatedAt(project.path),
+      ]);
       const closed = summary.closed_issues ?? 0;
       const total = summary.total_issues ?? 0;
-      return { ...project, issueCount: Math.max(total - closed, 0) };
+      return { ...project, issueCount: Math.max(total - closed, 0), lastUpdatedAt };
     }),
   );
+}
+
+// `bd list --sort updated` puts the most recently updated issue first, so one row is enough.
+const LAST_UPDATED_ISSUE_ARGS: BeadsCliArgs = ["list", "--json", "--all", "--no-pager", "--sort", "updated", "--limit", "1"];
+
+async function getLastUpdatedAt(projectPath: string): Promise<string | undefined> {
+  const stdout = await runCli(LAST_UPDATED_ISSUE_ARGS, projectPath, "bd list");
+  const payload = parseJsonPayload(stdout, "bd list");
+  if (!Array.isArray(payload)) {
+    throw new Error("bd list JSON was not an array");
+  }
+
+  return payload.flatMap(normalizeIssue)[0]?.updated_at || undefined;
 }
 
 export async function getDetailedProjectStats(projectPath: string): Promise<IProjectStats> {

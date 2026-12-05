@@ -1,5 +1,5 @@
 import type { JSX } from "react";
-import { ArrowDown10, ArrowDown01, ArrowDownAZ, ArrowDownZA, type LucideIcon } from "lucide-react";
+import { ArrowDown10, ArrowDown01, ArrowDownAZ, ArrowDownZA, History, type LucideIcon } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -19,6 +19,7 @@ interface ISortOrderOption {
 const SORT_ORDER_OPTIONS: Record<ProjectSortOrder, ISortOrderOption> = {
   "name-asc": { label: "Name (A–Z)", icon: ArrowDownAZ },
   "name-desc": { label: "Name (Z–A)", icon: ArrowDownZA },
+  "updated-desc": { label: "Recently changed", icon: History },
   "issues-desc": { label: "Most open issues", icon: ArrowDown10 },
   "issues-asc": { label: "Fewest open issues", icon: ArrowDown01 },
 };

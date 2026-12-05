@@ -149,6 +149,10 @@ describe("bd CLI project source", () => {
     const outputs = new Map([
       [commandKey(projectPath, ["list", "--json", "--all", "--no-pager", "--limit", "0"]), success(listOutput)],
       [commandKey(projectPath, ["status", "--json"]), success(statusOutput)],
+      [
+        commandKey(projectPath, ["list", "--json", "--all", "--no-pager", "--sort", "updated", "--limit", "1"]),
+        success(JSON.stringify([JSON.parse(listOutput)[1]])),
+      ],
       [commandKey(projectPath, ["ready", "--json", "--limit", "0"]), success(JSON.stringify([JSON.parse(listOutput)[1]]))],
       [commandKey(projectPath, ["blocked", "--json"]), success(JSON.stringify([JSON.parse(listOutput)[0]]))],
     ]);
@@ -166,7 +170,9 @@ describe("bd CLI project source", () => {
       { id: "bd-1", pinned: 1 },
       { id: "bd-2", pinned: undefined },
     ]);
-    expect(projects).toEqual([{ name: "example", path: projectPath, issueCount: 2 }]);
+    expect(projects).toEqual([
+      { name: "example", path: projectPath, issueCount: 2, lastUpdatedAt: JSON.parse(listOutput)[1].updated_at },
+    ]);
     expect(stats).toEqual({
       total: 2,
       open: 1,

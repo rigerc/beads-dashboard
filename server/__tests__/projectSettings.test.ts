@@ -71,6 +71,10 @@ function seedProjectCommands(projectPath: string, outputs: Map<string, BeadsCliE
     commandKey(projectPath, ["status", "--json"]),
     success(JSON.stringify({ schema_version: 1, summary: { total_issues: issueCount, closed_issues: 0 } })),
   );
+  outputs.set(
+    commandKey(projectPath, ["list", "--json", "--all", "--no-pager", "--sort", "updated", "--limit", "1"]),
+    success("[]"),
+  );
 }
 
 describe("projectSettings", () => {
