@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useMemo } from "react";
 import { FolderGit2, Layers, RefreshCw } from "lucide-react";
 import type { IProject } from "../types";
 import { Icon, Pill, SidebarIconTile, SidebarResizeHandle, SidebarShell, Stack, Text } from "@/components/ui/appPrimitives";
@@ -8,6 +8,9 @@ import { Button } from "@/components/ui/Button";
 import { ThemeToggle } from "./ThemeToggle";
 import { StatsWidget } from "./StatsWidget";
 import { ProjectSettingsDialog } from "./ProjectSettingsDialog";
+import { ProjectSortMenu } from "./ProjectSortMenu";
+import { useProjectSortOrder } from "@/hooks/useProjectSortOrder";
+import { sortProjects } from "@/lib/sortProjects";
 
 interface IProjectSidebarProps {
   projects: IProject[];
@@ -42,6 +45,8 @@ export function ProjectSidebar({
   const totalIssues = projects.reduce((sum, p) => sum + (p.issueCount || 0), 0);
   const [width, setWidth] = useState(DEFAULT_WIDTH);
   const [isResizing, setIsResizing] = useState(false);
+  const [sortOrder, setSortOrder] = useProjectSortOrder();
+  const sortedProjects = useMemo(() => sortProjects(projects, sortOrder), [projects, sortOrder]);
 
   const updateWidth = useCallback((nextWidth: number) => {
     setWidth(clampSidebarWidth(nextWidth));
@@ -154,12 +159,13 @@ export function ProjectSidebar({
       {/* Divider */}
       <Stack variant="sidebarSectionLabel">
         <Text as="div" variant="sectionLabel">Projects</Text>
+        <ProjectSortMenu sortOrder={sortOrder} onSortOrderChange={setSortOrder} />
       </Stack>
 
       {/* Project List */}
       <ScrollArea layout="fill" paddingX="sidebar" axis="vertical">
         <Stack variant="sidebarProjectList">
-          {projects.map((project) => (
+          {sortedProjects.map((project) => (
             <Button
               key={project.path}
               onClick={() => onSelectProject(project.name)}

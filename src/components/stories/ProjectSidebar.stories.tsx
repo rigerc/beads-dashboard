@@ -97,3 +97,50 @@ export const SheetLayout: Story = {
     }
   },
 };
+
+function projectOrder(canvasElement: HTMLElement): string[] {
+  return within(canvasElement)
+    .getAllByRole("button")
+    .map((button) => button.textContent ?? "")
+    .filter((text) => /^(alpha|beta|gamma)/.test(text))
+    .map((text) => text.replace(/[0-9].*$/, "").replace(/open$/, "").trim());
+}
+
+export const SortedProjects: Story = {
+  args: {
+    projects: dashboardStoryFixtures.projects,
+    selectedProject: null,
+    onSelectProject: fn(),
+    onRefresh: fn(),
+    onProjectsChanged: async () => {},
+  },
+  play: async ({ canvasElement, mount }) => {
+    const mockApi = createMockDashboardApi();
+    const restoreFetch = mockApi.install();
+    const documentBody = within(canvasElement.ownerDocument.body);
+
+    async function chooseSortOrder(label: string): Promise<void> {
+      await userEvent.click(within(canvasElement).getByRole("button", { name: /^Sort projects:/ }));
+      await userEvent.click(await documentBody.findByRole("menuitem", { name: label }));
+    }
+
+    try {
+      await mount();
+
+      await chooseSortOrder("Name (Z–A)");
+      await waitFor(() => {
+        expect(projectOrder(canvasElement)).toEqual(["gamma", "beta", "alpha"]);
+      });
+
+      // alpha has 3 open issues; beta and gamma tie at 1 and fall back to name order.
+      await chooseSortOrder("Most open issues");
+      await waitFor(() => {
+        expect(projectOrder(canvasElement)).toEqual(["alpha", "beta", "gamma"]);
+      });
+      await expect(window.localStorage.getItem("projectSortOrder")).toBe("issues-desc");
+    } finally {
+      await chooseSortOrder("Name (A–Z)");
+      restoreFetch();
+    }
+  },
+};

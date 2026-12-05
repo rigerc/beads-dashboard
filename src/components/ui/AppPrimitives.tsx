@@ -236,7 +236,7 @@ const stackVariants = cva("", {
       sidebarBrand: "flex items-center gap-2",
       sidebarActions: "flex items-center gap-1",
       sidebarTopNav: "px-2 pt-3",
-      sidebarSectionLabel: "px-4 py-3",
+      sidebarSectionLabel: "flex items-center justify-between py-1.5 pr-2 pl-4",
       sidebarProjectList: "flex flex-col gap-0.5 pb-4",
       sidebarStats: "border-t border-border px-2 py-2",
       sidebarFooter: "border-t border-border p-3",
