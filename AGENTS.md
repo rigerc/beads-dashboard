@@ -16,6 +16,7 @@ React + Vite frontend with an Express/WebSocket backend for browsing Beads proje
 - Full server tests: `bun run test:server`
 - Format check: `bun run format:check`
 - Format: `bun run format`
+- Start Storybook and its MCP server (`http://localhost:6006/mcp`, registered in `.mcp.json`): `bun run storybook`
 - Targeted server test: `bun test server/__tests__/db.test.ts`
 - Targeted project settings test: `bun test server/__tests__/projectSettings.test.ts`
 

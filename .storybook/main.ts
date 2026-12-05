@@ -7,6 +7,7 @@ const config: StorybookConfig = {
     options: {},
   },
   stories: ["../src/**/*.stories.@(js|jsx|mjs|ts|tsx)"],
+  addons: ["@storybook/addon-mcp"],
   async viteFinal(config) {
     return {
       ...config,

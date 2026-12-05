@@ -173,20 +173,22 @@ menu sheet and the issue detail panel opens full width, so the dashboard is usab
 
 ## Scripts
 
-| Command                 | Description                                       |
-| ----------------------- | ------------------------------------------------- |
-| `npx beads-dashboard .` | Start the packaged dashboard for the current path |
-| `bun dev:ui`            | Start the Vite frontend dev server                |
-| `bun dev:server`        | Start the API server with Bun watch mode          |
-| `bun dev:all`           | Start both development servers                    |
-| `bun run build`         | Build the frontend bundle                         |
-| `bun run validate`      | Run lint, build, frontend tests, and server tests |
-| `bun lint`              | Run oxlint with warnings denied                   |
-| `bun run test`          | Run Vitest unit and Bun Storybook browser tests   |
-| `bun run test:server`   | Run Bun server tests                              |
-| `bun run format`        | Format source files with oxfmt                    |
-| `bun run format:check`  | Check TypeScript source formatting                |
-| `bun preview`           | Preview the frontend production build             |
+| Command                   | Description                                       |
+| ------------------------- | ------------------------------------------------- |
+| `npx beads-dashboard .`   | Start the packaged dashboard for the current path |
+| `bun dev:ui`              | Start the Vite frontend dev server                |
+| `bun dev:server`          | Start the API server with Bun watch mode          |
+| `bun dev:all`             | Start both development servers                    |
+| `bun run build`           | Build the frontend bundle                         |
+| `bun run validate`        | Run lint, build, frontend tests, and server tests |
+| `bun lint`                | Run oxlint with warnings denied                   |
+| `bun run test`            | Run Vitest unit and Bun Storybook browser tests   |
+| `bun run test:server`     | Run Bun server tests                              |
+| `bun run storybook`       | Start Storybook and its MCP server on port 6006   |
+| `bun run storybook:build` | Build the static Storybook                        |
+| `bun run format`          | Format source files with oxfmt                    |
+| `bun run format:check`    | Check TypeScript source formatting                |
+| `bun preview`             | Preview the frontend production build             |
 
 ## Screenshots
 
@@ -208,6 +210,17 @@ bun run validate
 
 `bun run validate` is the canonical root check. It runs linting, the production build, the frontend Vitest unit and Bun Storybook
 browser suite, and the Bun server suite.
+
+### Storybook MCP
+
+`@storybook/addon-mcp` serves an MCP endpoint from the Storybook dev server, so coding agents can look up component
+documentation, story-writing instructions, and story preview URLs. Start Storybook with `bun run storybook`; the
+endpoint is `http://localhost:6006/mcp`. The checked-in `.mcp.json` registers it as `storybook` for Claude Code, which
+asks you to approve project MCP servers before first use. Other MCP clients need the same HTTP URL in their own
+settings. The endpoint is only available while Storybook is running.
+
+The addon's test tools require `@storybook/addon-vitest`, which this repository does not use; run story tests with
+`bun run test:stories`.
 
 ### Pre-commit hooks
 

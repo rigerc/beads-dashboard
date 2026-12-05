@@ -18,7 +18,7 @@ export default defineConfig({
   outputDir: ".tmp/storybook-results",
   use: { baseURL: url },
   webServer: {
-    command: `bun ./node_modules/.bin/storybook dev --ci --no-open --host 127.0.0.1 --port ${process.env.STORYBOOK_TEST_PORT} --exact-port`,
+    command: `bun ./node_modules/.bin/storybook dev --ci --host 127.0.0.1 --port ${process.env.STORYBOOK_TEST_PORT} --exact-port`,
     url: `${url}/index.json`,
     reuseExistingServer: false,
     timeout: 120_000,
