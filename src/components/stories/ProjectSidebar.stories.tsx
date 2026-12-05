@@ -21,6 +21,8 @@ export const Default: Story = {
     projects: dashboardStoryFixtures.projects,
     selectedProject: null,
     onSelectProject: fn(),
+    isDashboardActive: false,
+    onShowDashboard: fn(),
     onRefresh: fn(),
     onProjectsChanged: async () => {},
   },
@@ -59,6 +61,9 @@ export const Default: Story = {
 
       await expect(args.onSelectProject).toHaveBeenNthCalledWith(1, "beta");
       await expect(args.onSelectProject).toHaveBeenNthCalledWith(2, null);
+
+      await userEvent.click(canvas.getByRole("button", { name: /Dashboard/i }));
+      await expect(args.onShowDashboard).toHaveBeenCalledTimes(1);
     } finally {
       restoreFetch();
     }
@@ -72,6 +77,8 @@ export const SheetLayout: Story = {
     projects: dashboardStoryFixtures.projects,
     selectedProject: null,
     onSelectProject: fn(),
+    isDashboardActive: false,
+    onShowDashboard: fn(),
     onRefresh: fn(),
     onProjectsChanged: async () => {},
   },
@@ -124,6 +131,8 @@ export const SortedProjects: Story = {
     })),
     selectedProject: null,
     onSelectProject: fn(),
+    isDashboardActive: false,
+    onShowDashboard: fn(),
     onRefresh: fn(),
     onProjectsChanged: async () => {},
   },

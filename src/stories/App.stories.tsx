@@ -3,6 +3,7 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 
 import { App } from "../App";
 import { createMockDashboardApi } from "./createMockDashboardApi";
+import { dashboardStoryFixtures } from "./dashboardStoryFixtures";
 
 const meta: Meta<typeof App> = {
   component: App,
@@ -15,7 +16,7 @@ const meta: Meta<typeof App> = {
 export default meta;
 type Story = StoryObj<typeof App>;
 
-const Default: Story = {
+export const Default: Story = {
   play: async ({ canvasElement, mount }) => {
     const mockApi = createMockDashboardApi();
     const restoreFetch = mockApi.install();
@@ -25,11 +26,38 @@ const Default: Story = {
       const canvas = within(canvasElement);
       const documentBody = within(canvasElement.ownerDocument.body);
       const sidebar = within(canvas.getByTestId("ProjectSidebar"));
-      const issueList = within(canvas.getByTestId("IssueList"));
 
+      // The dashboard is the landing page; its counts open the matching issue list tab.
+      const readyTile = await canvas.findByRole("button", { name: "Ready: 1" });
+      await expect(canvas.queryByTestId("IssueList")).not.toBeInTheDocument();
+      await userEvent.click(readyTile);
+
+      const readyList = within(canvas.getByTestId("IssueList"));
+      await expect(readyList.getByRole("button", { name: /Refresh keyboard shortcut help copy/i })).toBeVisible();
+      await expect(readyList.queryByText("Investigate websocket reconnect failure")).not.toBeInTheDocument();
+      await userEvent.click(readyList.getByRole("button", { name: "Compact view" }));
+
+      // Opening a project from its dashboard card, with the view mode kept across the visit.
+      await userEvent.click(sidebar.getByRole("button", { name: /Dashboard/i }));
+      const projects = within(await canvas.findByRole("region", { name: "Projects" }));
+      await userEvent.click(projects.getByRole("button", { name: /alpha/i }));
+
+      const alphaList = within(canvas.getByTestId("IssueList"));
       await waitFor(() => {
-        expect(issueList.getByText("Investigate websocket reconnect failure")).toBeVisible();
+        expect(alphaList.getByRole("heading", { name: "alpha" })).toBeVisible();
+        expect(alphaList.getByText("Investigate websocket reconnect failure")).toBeVisible();
       });
+      await expect(alphaList.queryByText(/Reconnect logic drops pending updates/)).not.toBeInTheDocument();
+
+      // Choosing All Projects twice must not leave the list loading.
+      await userEvent.click(sidebar.getByRole("button", { name: /All Projects/i }));
+      const issueList = within(canvas.getByTestId("IssueList"));
+      await waitFor(() => {
+        expect(issueList.getByText("Ship billing API pagination")).toBeVisible();
+      });
+      await userEvent.click(sidebar.getByRole("button", { name: /All Projects/i }));
+      await expect(issueList.getByText("Ship billing API pagination")).toBeVisible();
+      await expect(issueList.queryByText("Loading issues...")).not.toBeInTheDocument();
 
       await userEvent.click(sidebar.getByRole("button", { name: /beta/i }));
       await waitFor(() => {
@@ -53,4 +81,24 @@ const Default: Story = {
   },
 };
 
-export { Default as App };
+export const AddChildFromDashboard: Story = {
+  play: async ({ canvasElement, mount }) => {
+    const mockApi = createMockDashboardApi({ issues: dashboardStoryFixtures.epicIssues });
+    const restoreFetch = mockApi.install();
+
+    try {
+      await mount();
+      const canvas = within(canvasElement);
+      const documentBody = within(canvasElement.ownerDocument.body);
+
+      const recent = within(await canvas.findByRole("region", { name: "Recently updated" }));
+      await userEvent.click(recent.getByRole("button", { name: /Ship the release notes epic/i }));
+      await userEvent.click(await documentBody.findByRole("button", { name: "Add child" }));
+
+      await expect(await documentBody.findByRole("dialog", { name: "Create Child Issue" })).toBeVisible();
+      await expect(canvas.getByTestId("IssueList")).toBeInTheDocument();
+    } finally {
+      restoreFetch();
+    }
+  },
+};

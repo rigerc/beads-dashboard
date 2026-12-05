@@ -24,6 +24,14 @@ const Default: Story = {
       await mount();
       const canvas = within(canvasElement);
       const documentBody = within(canvasElement.ownerDocument.body);
+
+      // List shortcuts stay inert on the dashboard, where there is no focused row to open.
+      await canvas.findByRole("region", { name: "Projects" });
+      await userEvent.keyboard("{ArrowDown}");
+      await userEvent.keyboard("{Enter}");
+      await expect(documentBody.queryByRole("dialog")).not.toBeInTheDocument();
+
+      await userEvent.click(canvas.getByRole("button", { name: /All Projects/i }));
       const search = canvas.getByPlaceholderText("Search issues...");
 
       await waitFor(() => {

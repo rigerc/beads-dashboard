@@ -18,6 +18,7 @@ export const buttonVariants = cva(
         inline: "text-muted hover:text-secondary",
         danger: "text-muted hover:bg-destructive/10 hover:text-destructive",
         navigation: "group w-full justify-start rounded-lg text-left text-primary transition-all hover:bg-surface",
+        card: "group w-full justify-start rounded-lg border border-border bg-surface/40 text-left text-primary hover:bg-surface",
         issue:
           "relative w-full justify-start rounded-none border-b border-border text-left transition-colors hover:bg-surface/50",
         panel: "w-full rounded-none justify-between hover:bg-surface/50",
@@ -39,6 +40,7 @@ export const buttonVariants = cva(
         toolbar: "size-7 rounded-md",
         nav: "px-3 py-2",
         "nav-lg": "px-3 py-2.5",
+        card: "p-3",
         compact: "px-4 py-2.5",
         comfortable: "px-4 py-3",
         panel: "p-3",

@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo } from "react";
-import { Layers, RefreshCw } from "lucide-react";
+import { Layers, LayoutDashboard, RefreshCw } from "lucide-react";
 import type { IProject } from "../types";
 import { Icon, Pill, SidebarIconTile, SidebarResizeHandle, SidebarShell, Stack, Text } from "@/components/ui/appPrimitives";
 import { ScrollArea } from "@/components/ui/ScrollArea";
@@ -18,6 +18,9 @@ interface IProjectSidebarProps {
   projects: IProject[];
   selectedProject: string | null;
   onSelectProject: (project: string | null) => void;
+  /** The dashboard page is showing, so neither "All Projects" nor a project is current. */
+  isDashboardActive: boolean;
+  onShowDashboard: () => void;
   onRefresh: () => void;
   onProjectsChanged: () => Promise<void>;
   isLoading?: boolean;
@@ -39,6 +42,8 @@ export function ProjectSidebar({
   projects,
   selectedProject,
   onSelectProject,
+  isDashboardActive,
+  onShowDashboard,
   onRefresh,
   onProjectsChanged,
   isLoading,
@@ -142,13 +147,27 @@ export function ProjectSidebar({
         </Stack>
       </Stack>
 
-      {/* All Projects Option */}
+      {/* Dashboard and All Projects */}
       <Stack variant="sidebarTopNav">
+        <Button
+          onClick={onShowDashboard}
+          variant="navigation"
+          size="nav-lg"
+          isActive={isDashboardActive}
+          aria-current={isDashboardActive ? "page" : undefined}
+        >
+          <SidebarIconTile icon={LayoutDashboard} />
+          <Stack variant="navTextBlock">
+            <Text as="div" variant="navTitleStrong" wrap="truncate">Dashboard</Text>
+            <Text as="div" variant="monoMuted">Overview</Text>
+          </Stack>
+        </Button>
         <Button
           onClick={() => onSelectProject(null)}
           variant="navigation"
           size="nav-lg"
-          isActive={selectedProject === null}
+          isActive={!isDashboardActive && selectedProject === null}
+          aria-current={!isDashboardActive && selectedProject === null ? "page" : undefined}
         >
           <SidebarIconTile icon={Layers} />
           <Stack variant="navTextBlock">

@@ -11,6 +11,7 @@ A web dashboard for [beads](https://github.com/steveyegge/beads), the local-firs
 ## Features
 
 - Multi-project issue browsing through the `bd` CLI
+- Dashboard landing page with open, in-progress, ready, blocked and overdue counts, short issue lists, and per-project summaries
 - Built-in project manager for adding and persisting local project paths
 - Sidebar project sorting by name, most recent change or open-issue count, remembered per browser
 - Project icons discovered from each repo (favicons, `assets/icon.svg`, `<link rel="icon">` in `index.html`, …) using T3 Code's lookup order, with a coloured letter tile when none is found
@@ -127,6 +128,10 @@ Then open `http://localhost:5173` in your browser.
 
 Use **Manage Projects** in the UI to add one or more local Beads project paths. Adding the first project creates
 `.projects.json`, which becomes the source of truth for project discovery.
+
+The app opens on the **Dashboard**, which summarizes every project. Select a count to open **All Projects** with that
+status tab, an issue to open its detail panel, or a project card to open that project's issue list. Return to it from the
+**Dashboard** entry in the sidebar.
 
 From an issue detail panel, use **Load diff** under **Worktree / Branch Diff** to inspect git changes for that ticket.
 The dashboard looks for a local branch or linked git worktree whose name/path contains the issue ID, compares committed

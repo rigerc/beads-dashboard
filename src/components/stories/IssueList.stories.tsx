@@ -20,6 +20,7 @@ export const Default: Story = {
     issues: dashboardStoryFixtures.issues,
     selectedProject: null,
     onSelectIssue: fn(),
+    onViewModeChange: fn(),
   },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
@@ -43,6 +44,7 @@ export const Default: Story = {
 
     await userEvent.click(canvas.getByRole("button", { name: /All/i }));
     await userEvent.click(canvas.getByRole("button", { name: "Kanban view" }));
+    await expect(args.onViewModeChange).toHaveBeenCalledWith("kanban");
 
     await expect(canvas.getAllByText("In Progress").length).toBeGreaterThan(0);
     await expect(canvas.getAllByText("Deferred").length).toBeGreaterThan(0);

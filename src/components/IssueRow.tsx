@@ -1,7 +1,9 @@
-import { Circle, Clock, CheckCircle2, Ban, PauseCircle, UserRound } from "lucide-react";
+import { UserRound } from "lucide-react";
 import type { JSX } from "react";
 import type { IEpicProgress, ISsue, ViewMode, IssueStatus } from "../types";
 import { formatIssueAssignee } from "@/lib/formatIssueAssignee";
+import { formatTimeAgo } from "@/lib/formatTimeAgo";
+import { ISSUE_STATUS_ICONS } from "@/lib/issueStatusIcons";
 import { Icon, Pill, PriorityBar, Stack, Text } from "@/components/ui/appPrimitives";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -13,14 +15,6 @@ interface ISsueRowProps {
   isFocused?: boolean;
   epicProgress?: IEpicProgress;
 }
-
-const STATUS_ICONS: Record<IssueStatus, typeof Circle> = {
-  open: Circle,
-  in_progress: Clock,
-  closed: CheckCircle2,
-  blocked: Ban,
-  deferred: PauseCircle,
-};
 
 type StatusBadgeState = "statusOpen" | "statusProgress" | "statusClosed" | "statusBlocked" | "statusDeferred";
 
@@ -39,21 +33,6 @@ const STATUS_LABELS: Record<IssueStatus, string> = {
   blocked: "Blocked",
   deferred: "Deferred",
 };
-
-function formatTimeAgo(dateString: string): string {
-  const date = new Date(dateString);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffMins = Math.floor(diffMs / 60000);
-  const diffHours = Math.floor(diffMins / 60);
-  const diffDays = Math.floor(diffHours / 24);
-
-  if (diffMins < 1) return "now";
-  if (diffMins < 60) return `${diffMins}m`;
-  if (diffHours < 24) return `${diffHours}h`;
-  if (diffDays < 7) return `${diffDays}d`;
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-}
 
 function truncateDescription(text: string, maxLength: number = 120): string {
   if (!text) return "";
@@ -92,7 +71,7 @@ function EpicMarker(): JSX.Element {
 }
 
 export function IssueRow({ issue, viewMode, onClick, isFocused = false, epicProgress }: ISsueRowProps) {
-  const StatusIcon = STATUS_ICONS[issue.status];
+  const StatusIcon = ISSUE_STATUS_ICONS[issue.status];
   const assigneeLabel = formatIssueAssignee(issue.assignee);
   const isEpic = issue.issue_type === "epic";
 

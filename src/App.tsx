@@ -1,6 +1,15 @@
 import type { JSX } from "react";
-import { useState, useEffect, useCallback } from "react";
-import type { IProject, ISsue, IssueGitDiff, IssueStatus, ICreateChildRequest } from "./types";
+import { useState, useEffect, useCallback, useRef } from "react";
+import type {
+  AppView,
+  IProject,
+  ISsue,
+  IssueGitDiff,
+  IssueStatus,
+  ICreateChildRequest,
+  StatusFilter,
+  ViewMode,
+} from "./types";
 import {
   fetchProjects,
   fetchIssues,
@@ -12,6 +21,7 @@ import {
   removeIssueLabel,
   fetchIssueGitDiff,
 } from "./lib/api";
+import { Dashboard } from "./components/Dashboard";
 import { ProjectSidebar } from "./components/ProjectSidebar";
 import { IssueList } from "./components/IssueList";
 import { IssueDetail } from "./components/IssueDetail";
@@ -26,9 +36,14 @@ interface ILoadProjectsOptions {
 }
 
 export function App(): JSX.Element {
+  const [view, setView] = useState<AppView>("dashboard");
+  const [issuesStatusFilter, setIssuesStatusFilter] = useState<StatusFilter>("all");
+  const [issuesViewMode, setIssuesViewMode] = useState<ViewMode>("comfortable");
   const [projects, setProjects] = useState<IProject[]>([]);
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
   const [issues, setIssues] = useState<ISsue[]>([]);
+  /** Which project `issues` belongs to: null for all projects, undefined before the first load succeeds. */
+  const [loadedIssuesProject, setLoadedIssuesProject] = useState<string | null | undefined>(undefined);
   const [selectedIssue, setSelectedIssue] = useState<ISsue | null>(null);
   const [isDeleteConfirmationOpen, setIsDeleteConfirmationOpen] = useState(false);
   const [focusedIssueIndex, setFocusedIssueIndex] = useState<number>(-1);
@@ -39,6 +54,9 @@ export function App(): JSX.Element {
   const [issueGitDiffError, setIssueGitDiffError] = useState<string | null>(null);
   const [isNavigationOpen, setIsNavigationOpen] = useState(false);
   const [createChildRequest, setCreateChildRequest] = useState<ICreateChildRequest | null>(null);
+  // Read by loads started from older closures, so they fetch what is on screen now.
+  const selectedProjectRef = useRef(selectedProject);
+  const latestIssuesRequestRef = useRef(0);
 
   // Load projects
   const loadProjects = useCallback(async (options: ILoadProjectsOptions = {}): Promise<IProject[]> => {
@@ -69,42 +87,78 @@ export function App(): JSX.Element {
     }
   }, []);
 
-  // The sidebar's refresh button bypasses the server's 30 s project-list cache.
-  const handleRefreshProjects = useCallback((): void => {
-    void loadProjects({ refresh: true });
-  }, [loadProjects]);
-
-  // Load issues
-  const loadIssues = useCallback(
-    async (projectName: string | null = selectedProject): Promise<void> => {
-      setIsLoadingIssues(true);
-      try {
-        const data = await fetchIssues({
-          project: projectName || "__ALL__",
-        });
+  // Load issues. Only the newest request is applied: a slower, older one may belong to another project.
+  const loadIssues = useCallback(async (projectName: string | null = selectedProjectRef.current): Promise<void> => {
+    const requestId = ++latestIssuesRequestRef.current;
+    setIsLoadingIssues(true);
+    try {
+      const data = await fetchIssues({
+        project: projectName || "__ALL__",
+      });
+      if (requestId === latestIssuesRequestRef.current) {
         setIssues(data);
-      } catch (error) {
-        console.error("Failed to load issues:", error);
-      } finally {
+        setLoadedIssuesProject(projectName);
+      }
+    } catch (error) {
+      console.error("Failed to load issues:", error);
+    } finally {
+      if (requestId === latestIssuesRequestRef.current) {
         setIsLoadingIssues(false);
       }
-    },
-    [selectedProject],
-  );
-
-  const handleSelectProject = useCallback((project: string | null): void => {
-    setIsLoadingIssues(true);
-    setSelectedProject(project);
+    }
   }, []);
 
-  // Picking a project in the mobile navigation sheet also closes it.
-  const handleSelectProjectFromSheet = useCallback(
-    (project: string | null): void => {
+  // The sidebar's refresh button bypasses the server's 30 s project-list cache.
+  // The dashboard summarizes issues too, so it reloads those with it.
+  const handleRefreshProjects = useCallback((): void => {
+    void loadProjects({ refresh: true }).then(() => (view === "dashboard" ? loadIssues() : undefined));
+  }, [loadIssues, loadProjects, view]);
+
+  const handleSelectProject = useCallback((project: string | null): void => {
+    // Re-selecting the current project starts no load, so it must not enter the loading state.
+    if (project !== selectedProjectRef.current) {
+      selectedProjectRef.current = project;
+      setIsLoadingIssues(true);
+      setSelectedProject(project);
+    }
+  }, []);
+
+  const showIssues = useCallback(
+    (project: string | null, statusFilter: StatusFilter = "all"): void => {
+      setIssuesStatusFilter(statusFilter);
+      setFocusedIssueIndex(-1);
+      setView("issues");
       handleSelectProject(project);
-      setIsNavigationOpen(false);
     },
     [handleSelectProject],
   );
+
+  const handleShowDashboard = useCallback((): void => {
+    setFocusedIssueIndex(-1);
+    setView("dashboard");
+    handleSelectProject(null);
+  }, [handleSelectProject]);
+
+  const handleShowAllIssues = useCallback(
+    (statusFilter: StatusFilter): void => {
+      showIssues(null, statusFilter);
+    },
+    [showIssues],
+  );
+
+  // Navigating from the mobile navigation sheet also closes it.
+  const handleSelectProjectFromSheet = useCallback(
+    (project: string | null): void => {
+      showIssues(project);
+      setIsNavigationOpen(false);
+    },
+    [showIssues],
+  );
+
+  const handleShowDashboardFromSheet = useCallback((): void => {
+    handleShowDashboard();
+    setIsNavigationOpen(false);
+  }, [handleShowDashboard]);
 
   // Initial load
   useEffect(() => {
@@ -155,36 +209,9 @@ export function App(): JSX.Element {
 
   // Load issues when project changes
   useEffect(() => {
-    let isCancelled = false;
-
-    async function loadSelectedProjectIssues(): Promise<void> {
-      setIsLoadingIssues(true);
-
-      try {
-        const data = await fetchIssues({
-          project: selectedProject || "__ALL__",
-        });
-
-        if (!isCancelled) {
-          setIssues(data);
-        }
-      } catch (error) {
-        if (!isCancelled) {
-          console.error("Failed to load issues:", error);
-        }
-      } finally {
-        if (!isCancelled) {
-          setIsLoadingIssues(false);
-        }
-      }
-    }
-
-    void loadSelectedProjectIssues();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [selectedProject]);
+    selectedProjectRef.current = selectedProject;
+    void loadIssues(selectedProject);
+  }, [selectedProject, loadIssues]);
 
   const handleProjectsChanged = useCallback(async (): Promise<void> => {
     const nextProjects = await loadProjects();
@@ -286,8 +313,12 @@ export function App(): JSX.Element {
 
   const handleAddChild = useCallback(() => {
     if (!selectedIssue?.project) return;
+    // The create dialog belongs to the issue list, so leave the dashboard for the parent's project.
+    if (view === "dashboard") {
+      showIssues(selectedIssue.project);
+    }
     setCreateChildRequest({ parentId: selectedIssue.id, project: selectedIssue.project });
-  }, [selectedIssue]);
+  }, [selectedIssue, showIssues, view]);
 
   const handleCreateChildHandled = useCallback(() => {
     setCreateChildRequest(null);
@@ -428,21 +459,24 @@ export function App(): JSX.Element {
         return;
       }
 
+      // The list shortcuts act on rows the dashboard does not show; arrows keep scrolling there.
+      const hasIssueList = view === "issues";
+
       // Navigation: j = down, k = up
-      if (e.key === "j" || e.key === "ArrowDown") {
+      if (hasIssueList && (e.key === "j" || e.key === "ArrowDown")) {
         e.preventDefault();
         setFocusedIssueIndex((prev) => Math.min(prev + 1, issues.length - 1));
         return;
       }
 
-      if (e.key === "k" || e.key === "ArrowUp") {
+      if (hasIssueList && (e.key === "k" || e.key === "ArrowUp")) {
         e.preventDefault();
         setFocusedIssueIndex((prev) => Math.max(prev - 1, 0));
         return;
       }
 
       // Open issue with Enter or o
-      if ((e.key === "Enter" || e.key === "o") && focusedIssueIndex >= 0 && !selectedIssue) {
+      if (hasIssueList && (e.key === "Enter" || e.key === "o") && focusedIssueIndex >= 0 && !selectedIssue) {
         e.preventDefault();
         const issue = issues[focusedIssueIndex];
         if (issue) {
@@ -489,7 +523,6 @@ export function App(): JSX.Element {
         }
       }
 
-      // g then h = go home (all projects)
       // r = refresh
       if (e.key === "r") {
         e.preventDefault();
@@ -512,14 +545,22 @@ export function App(): JSX.Element {
     isDeleteConfirmationOpen,
     loadIssues,
     loadProjects,
+    view,
   ]);
+
+  // A project list refresh keeps the current numbers on screen; only a missing all-project load blanks them.
+  const hasAllIssues = loadedIssuesProject === null;
+  const isDashboardLoading =
+    (isLoadingProjects && projects.length === 0) || (isLoadingIssues && !hasAllIssues);
 
   return (
     <div className="flex h-dvh overflow-hidden bg-void" data-testid="App">
       <ProjectSidebar
         projects={projects}
         selectedProject={selectedProject}
-        onSelectProject={handleSelectProject}
+        onSelectProject={showIssues}
+        isDashboardActive={view === "dashboard"}
+        onShowDashboard={handleShowDashboard}
         onRefresh={handleRefreshProjects}
         onProjectsChanged={handleProjectsChanged}
         isLoading={isLoadingProjects}
@@ -532,27 +573,46 @@ export function App(): JSX.Element {
             projects={projects}
             selectedProject={selectedProject}
             onSelectProject={handleSelectProjectFromSheet}
+            isDashboardActive={view === "dashboard"}
+            onShowDashboard={handleShowDashboardFromSheet}
             onRefresh={handleRefreshProjects}
             onProjectsChanged={handleProjectsChanged}
             isLoading={isLoadingProjects}
           />
         </SheetContent>
       </Sheet>
-      <IssueList
-        issues={issues}
-        selectedProject={selectedProject}
-        onSelectIssue={handleSelectIssue}
-        onMoveIssue={handleMoveIssue}
-        isLoading={isLoadingIssues}
-        onOpenNavigation={() => setIsNavigationOpen(true)}
-        focusedIndex={focusedIssueIndex}
-        projects={projects}
-        createChildRequest={createChildRequest}
-        onCreateChildHandled={handleCreateChildHandled}
-        onIssueCreated={() => {
-          void handleIssueCreated();
-        }}
-      />
+      {view === "dashboard" ? (
+        <Dashboard
+          projects={projects}
+          issues={hasAllIssues ? issues : []}
+          isLoading={isDashboardLoading}
+          hasLoadError={!isDashboardLoading && !hasAllIssues}
+          onSelectIssue={handleSelectIssue}
+          onSelectProject={showIssues}
+          onShowIssues={handleShowAllIssues}
+          onProjectsChanged={handleProjectsChanged}
+          onOpenNavigation={() => setIsNavigationOpen(true)}
+        />
+      ) : (
+        <IssueList
+          issues={issues}
+          selectedProject={selectedProject}
+          onSelectIssue={handleSelectIssue}
+          onMoveIssue={handleMoveIssue}
+          isLoading={isLoadingIssues}
+          onOpenNavigation={() => setIsNavigationOpen(true)}
+          focusedIndex={focusedIssueIndex}
+          projects={projects}
+          createChildRequest={createChildRequest}
+          onCreateChildHandled={handleCreateChildHandled}
+          initialStatusFilter={issuesStatusFilter}
+          initialViewMode={issuesViewMode}
+          onViewModeChange={setIssuesViewMode}
+          onIssueCreated={() => {
+            void handleIssueCreated();
+          }}
+        />
+      )}
       <IssueDetail
         issue={selectedIssue}
         open={!!selectedIssue}

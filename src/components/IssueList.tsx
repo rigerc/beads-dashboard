@@ -37,6 +37,7 @@ import {
   Text,
 } from "@/components/ui/appPrimitives";
 import { IssueRow } from "./IssueRow";
+import { matchesStatusFilter } from "@/lib/issueFilters";
 import { ScrollArea } from "@/components/ui/ScrollArea";
 import {
   DropdownMenu,
@@ -242,6 +243,11 @@ interface ISsueListProps {
   onCreateChildHandled?: () => void;
   /** Opens the project navigation sheet; its button only shows below the md breakpoint. */
   onOpenNavigation?: () => void;
+  /** Status tab selected when the list mounts. */
+  initialStatusFilter?: StatusFilter;
+  /** View mode selected when the list mounts; pair with onViewModeChange to keep the choice across mounts. */
+  initialViewMode?: ViewMode;
+  onViewModeChange?: (viewMode: ViewMode) => void;
 }
 
 export function IssueList({
@@ -256,9 +262,12 @@ export function IssueList({
   createChildRequest,
   onCreateChildHandled,
   onOpenNavigation,
+  initialStatusFilter = "all",
+  initialViewMode = "comfortable",
+  onViewModeChange,
 }: ISsueListProps): JSX.Element {
-  const [viewMode, setViewMode] = useState<ViewMode>("comfortable");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [viewMode, setViewMode] = useState<ViewMode>(initialViewMode);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialStatusFilter);
   const [searchQuery, setSearchQuery] = useState("");
   const [labelFilters, setLabelFilters] = useState<string[]>([]);
   const [draggedIssue, setDraggedIssue] = useState<ISsue | null>(null);
@@ -316,27 +325,13 @@ export function IssueList({
 
   const clearLabelFilters = () => setLabelFilters([]);
 
-  // Helper to check if issue is overdue
-  const isOverdue = (issue: ISsue) => {
-    if (!issue.due_at || issue.status === "closed") return false;
-    return new Date(issue.due_at) < new Date();
+  const selectViewMode = (nextViewMode: ViewMode) => {
+    setViewMode(nextViewMode);
+    onViewModeChange?.(nextViewMode);
   };
 
   const matchesIssueFilters = (issue: ISsue, applyStatusFilter: boolean): boolean => {
-    if (applyStatusFilter) {
-      if (statusFilter === "epics") {
-        if (issue.issue_type !== "epic") return false;
-      } else if (statusFilter === "ready") {
-        // Epics are containers, not actionable work.
-        if (issue.issue_type === "epic" || !issue.isReady) return false;
-      } else if (statusFilter === "overdue") {
-        if (!isOverdue(issue)) return false;
-      } else if (statusFilter === "blocked") {
-        if (issue.issue_type === "epic" || issue.status !== "blocked") return false;
-      } else if (statusFilter !== "all" && issue.status !== statusFilter) {
-        return false;
-      }
-    }
+    if (applyStatusFilter && !matchesStatusFilter(issue, statusFilter)) return false;
 
     // Label filter - issue must have ALL selected labels
     if (labelFilters.length > 0) {
@@ -378,15 +373,17 @@ export function IssueList({
   const deferredIssues = standaloneIssues.filter((i) => i.status === "deferred");
   const closedIssues = standaloneIssues.filter((i) => i.status === "closed");
 
+  const countByStatus = (filter: StatusFilter) => issues.filter((issue) => matchesStatusFilter(issue, filter)).length;
+
   const statusCounts: Record<StatusFilter, number> = {
-    all: issues.length,
-    open: issues.filter((i) => i.status === "open").length,
-    in_progress: issues.filter((i) => i.status === "in_progress").length,
-    blocked: issues.filter((i) => i.status === "blocked" && i.issue_type !== "epic").length,
-    ready: issues.filter((i) => i.isReady && i.issue_type !== "epic").length,
-    overdue: issues.filter((i) => isOverdue(i)).length,
-    epics: issues.filter((i) => i.issue_type === "epic").length,
-    closed: issues.filter((i) => i.status === "closed").length,
+    all: countByStatus("all"),
+    open: countByStatus("open"),
+    in_progress: countByStatus("in_progress"),
+    blocked: countByStatus("blocked"),
+    ready: countByStatus("ready"),
+    overdue: countByStatus("overdue"),
+    epics: countByStatus("epics"),
+    closed: countByStatus("closed"),
   };
 
   const focusedIssueId = focusedIndex >= 0 ? issues[focusedIndex]?.id : undefined;
@@ -456,7 +453,7 @@ export function IssueList({
               {/* View Toggle */}
               <Stack variant="viewToggle">
                 <Button
-                  onClick={() => setViewMode("compact")}
+                  onClick={() => selectViewMode("compact")}
                   variant="segment"
                   size="sm"
                   isActive={viewMode === "compact"}
@@ -465,7 +462,7 @@ export function IssueList({
                   <Icon icon={List} dataIcon="inline-start" />
                 </Button>
                 <Button
-                  onClick={() => setViewMode("comfortable")}
+                  onClick={() => selectViewMode("comfortable")}
                   variant="segment"
                   size="sm"
                   isActive={viewMode === "comfortable"}
@@ -474,7 +471,7 @@ export function IssueList({
                   <Icon icon={LayoutList} dataIcon="inline-start" />
                 </Button>
                 <Button
-                  onClick={() => setViewMode("kanban")}
+                  onClick={() => selectViewMode("kanban")}
                   variant="segment"
                   size="sm"
                   isActive={viewMode === "kanban"}

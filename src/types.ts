@@ -141,6 +141,10 @@ export interface ILabelCount {
 
 export type ViewMode = "compact" | "comfortable" | "kanban";
 export type StatusFilter = "all" | "open" | "in_progress" | "closed" | "ready" | "blocked" | "overdue" | "epics";
+/** The status filters the dashboard counts and links to. */
+export type DashboardCountFilter = Extract<StatusFilter, "open" | "in_progress" | "ready" | "blocked" | "overdue">;
+/** Which page fills the main area. */
+export type AppView = "dashboard" | "issues";
 
 export type IssueUpdate = Partial<Pick<ISsue, "status" | "priority" | "title" | "description" | "notes" | "due_at">>;
 
