@@ -135,6 +135,81 @@ describe("resolveProjectIconUncached", () => {
   });
 });
 
+function pngHeader(width: number, height: number): Buffer {
+  const header = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(header, 0);
+  header.writeUInt32BE(13, 8);
+  header.write("IHDR", 12, "latin1");
+  header.writeUInt32BE(width, 16);
+  header.writeUInt32BE(height, 20);
+  return header;
+}
+
+function createNamedProject(name: string): string {
+  const projectPath = join(createTempRoot(), name);
+  mkdirSync(projectPath);
+  return projectPath;
+}
+
+describe("brand icon scan", () => {
+  it("only runs when T3 Code's lookup finds nothing", async () => {
+    const projectPath = createNamedProject("acme");
+    writeProjectFile(projectPath, "assets/brand/svg/acme-app-icon.svg");
+    const flutterIcon = writeProjectFile(projectPath, "web/favicon.png");
+
+    expect(await resolveProjectIconUncached(projectPath)).toBe(flutterIcon);
+  });
+
+  it("prefers the project's own app icon over wordmarks, tray icons and theme variants", async () => {
+    const projectPath = createNamedProject("acme");
+    writeProjectFile(projectPath, "assets/brand/svg/acme-wordmark.svg");
+    writeProjectFile(projectPath, "assets/brand/svg/acme-tray-icon.svg");
+    writeProjectFile(projectPath, "assets/brand/svg/acme-app-icon-light.svg");
+    writeProjectFile(projectPath, "assets/brand/png/acme-app-icon-256.png", pngHeader(256, 256));
+    const appIcon = writeProjectFile(projectPath, "assets/brand/svg/acme-app-icon.svg");
+
+    expect(await resolveProjectIconUncached(projectPath)).toBe(appIcon);
+  });
+
+  it("picks square PNGs near 256px from an icons folder and skips non-square images", async () => {
+    const projectPath = createNamedProject("nosey-rs");
+    writeProjectFile(projectPath, "assets/brand/icons/nosey-amber-1024.png", pngHeader(1024, 1024));
+    writeProjectFile(projectPath, "assets/brand/icons/nosey-banner-wide.png", pngHeader(1200, 300));
+    writeProjectFile(projectPath, "assets/brand/icons/nosey-wide.png", pngHeader(1200, 300));
+    const icon = writeProjectFile(projectPath, "assets/brand/icons/nosey-amber-256.png", pngHeader(256, 256));
+
+    expect(await resolveProjectIconUncached(projectPath)).toBe(icon);
+  });
+
+  it("finds favicons in nested public folders", async () => {
+    const projectPath = createNamedProject("site");
+    writeProjectFile(projectPath, "crates/ui/assets/logo/favicon.svg");
+    const favicon = writeProjectFile(projectPath, "website/public/favicon.svg");
+
+    expect(await resolveProjectIconUncached(projectPath)).toBe(favicon);
+  });
+
+  it("ignores icons of sub-projects, build output and dependencies", async () => {
+    const projectPath = createNamedProject("mono");
+    writeProjectFile(projectPath, "apps/jokes/web/favicon.png", pngHeader(128, 128));
+    writeProjectFile(projectPath, "packages/ui/assets/icon.svg");
+    writeProjectFile(projectPath, "node_modules/pkg/favicon.svg");
+    writeProjectFile(projectPath, "dist/favicon.svg");
+
+    expect(await resolveProjectIconUncached(projectPath)).toBeNull();
+  });
+
+  it("does not follow symlinked directories", async () => {
+    const rootPath = createTempRoot();
+    const projectPath = join(rootPath, "linked");
+    mkdirSync(projectPath);
+    writeProjectFile(rootPath, "outside/brand/linked-app-icon.svg");
+    symlinkSync(join(rootPath, "outside"), join(projectPath, "docs"));
+
+    expect(await resolveProjectIconUncached(projectPath)).toBeNull();
+  });
+});
+
 describe("resolveProjectIcon", () => {
   it("looks the icon up again when the cached file disappears", async () => {
     const projectPath = createTempRoot();

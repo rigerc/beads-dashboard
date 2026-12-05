@@ -36,6 +36,7 @@ import {
 import {
   addProjectSetting,
   PROJECT_SETTINGS_FILE_NAME,
+  projectSettingsFileExists,
   readProjectSettings,
   getConfiguredProjects,
   removeProjectSetting,
@@ -72,8 +73,8 @@ export const server = http.createServer(app);
 let projectsCache: IProject[] = [];
 
 export async function loadProjects(): Promise<IProject[]> {
-  const projectSettings = await readProjectSettings(PROJECT_SETTINGS_PATH);
-  const projects = projectSettings.exists
+  // Only check that the file exists here: readProjectSettings would run every bd command a second time.
+  const projects = projectSettingsFileExists(PROJECT_SETTINGS_PATH)
     ? await getConfiguredProjects(PROJECT_SETTINGS_PATH)
     : await getProjectStats(await scanForProjects(ROOT_DIR));
   return attachProjectIcons(projects);

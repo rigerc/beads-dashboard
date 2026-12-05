@@ -504,12 +504,18 @@ export async function getIssue(projectPath: string, issueId: string): Promise<II
   return getIssueFromBeadsCli(projectPath, issueId, { includeRelated: true, runner: beadsCliRunner });
 }
 
-export async function getProjectStats(projects: IProject[]): Promise<IProject[]> {
+export interface IProjectStatsOptions {
+  /** Also look up `lastUpdatedAt` (one extra `bd list` per project). Defaults to true. */
+  includeLastUpdatedAt?: boolean;
+}
+
+export async function getProjectStats(projects: IProject[], options: IProjectStatsOptions = {}): Promise<IProject[]> {
+  const includeLastUpdatedAt = options.includeLastUpdatedAt ?? true;
   return Promise.all(
     projects.map(async (project) => {
       const [summary, lastUpdatedAt] = await Promise.all([
         getStatusSummary(project.path),
-        getLastUpdatedAt(project.path),
+        includeLastUpdatedAt ? getLastUpdatedAt(project.path) : undefined,
       ]);
       const closed = summary.closed_issues ?? 0;
       const total = summary.total_issues ?? 0;

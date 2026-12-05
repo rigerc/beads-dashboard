@@ -1,4 +1,4 @@
-import { open, realpath, stat } from "node:fs/promises";
+import { open, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { characterEntities } from "character-entities";
 import { characterEntitiesLegacy } from "character-entities-legacy";
@@ -10,6 +10,8 @@ import { characterEntitiesLegacy } from "character-entities-legacy";
  *   1. well-known icon paths,
  *   2. an icon declared with `<link rel="icon">` (or a JSX/object `rel: "icon"`) in an HTML or root route file,
  *   3. Flutter's default `web/favicon.png`.
+ * When all of those miss, a dashboard-specific step scans the repo for brand icons (see `findBrandIcon`), so
+ * projects that keep their icon in e.g. `assets/brand/` or `docs/public/` still get one.
  * Every candidate must resolve, symlinks included, to a file inside the project directory.
  */
 
@@ -48,6 +50,24 @@ export const PROJECT_ICON_CANDIDATES = [
 
 // Flutter's default favicon ranks below icons a project declares in its source.
 const FALLBACK_ICON_CANDIDATES = ["web/favicon.png"] as const;
+
+// Brand icon scan (dashboard extension, after T3 Code's lookup).
+const BRAND_SCAN_MAX_DEPTH = 5;
+const BRAND_SCAN_MAX_ENTRIES = 20_000;
+const BRAND_ICON_MIN_SCORE = 30;
+const BRAND_ICON_EXTENSIONS = new Set([".svg", ".png", ".ico", ".webp"]);
+// Build output, dependencies, tool state, and sub-projects whose icons are not the repo's own.
+const BRAND_SCAN_SKIP_DIRS = new Set([
+  "node_modules", ".git", ".beads", "target", "dist", "build", "out", "coverage", ".next", ".nuxt", ".cache",
+  ".venv", "venv", "__pycache__", "vendor", "third_party", ".dart_tool", ".gradle", "Pods", ".idea", ".vscode",
+  "apps", "packages", "examples", "example", "templates", "template", "fixtures", "test", "tests", "__tests__",
+  "mockups", "blog", "screenshots",
+]);
+// Names of images that are not square app icons.
+const BRAND_ICON_EXCLUDED_NAME_RE =
+  /wordmark|horizontal|banner|splash|screenshot|preview|social|og-image|foreground|background|tray|maskable|site-name|board/i;
+// Name tokens too generic to tie a file to the project ("feishin-app" must not favour every "app_icon").
+const GENERIC_NAME_TOKENS = new Set(["app", "apps", "cli", "web", "api", "lib", "core", "plugin", "plugins", "the"]);
 
 export const PROJECT_ICON_SOURCE_FILES = [
   "index.html",
@@ -123,6 +143,18 @@ interface IHtmlAttribute {
 interface IIconCacheEntry {
   promise: Promise<string | null>;
   expiresAt: number;
+}
+
+interface IPngSize {
+  width: number;
+  height: number;
+}
+
+interface IBrandIconCandidate {
+  relativePath: string;
+  score: number;
+  /** Distance of a PNG's size from 256px; breaks ties between size variants. */
+  sizeDistance: number;
 }
 
 export interface IServableProjectIcon {
@@ -288,6 +320,121 @@ async function firstInOrder<T>(items: readonly T[], probe: IconProbe<T>): Promis
   return null;
 }
 
+async function readPngSize(filePath: string): Promise<IPngSize | null> {
+  const handle = await open(filePath, "r");
+  try {
+    const header = Buffer.alloc(24);
+    const { bytesRead } = await handle.read(header, 0, 24, 0);
+    // PNG signature, then the IHDR chunk with width and height as big-endian 32-bit integers.
+    if (bytesRead < 24 || header.toString("latin1", 12, 16) !== "IHDR") return null;
+    return { width: header.readUInt32BE(16), height: header.readUInt32BE(20) };
+  } finally {
+    await handle.close();
+  }
+}
+
+function getProjectNameTokens(projectRoot: string): string[] {
+  return path
+    .basename(projectRoot)
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length >= 3 && !GENERIC_NAME_TOKENS.has(token));
+}
+
+async function scoreBrandIcon(
+  projectRoot: string,
+  relativePath: string,
+  nameTokens: readonly string[],
+): Promise<IBrandIconCandidate | null> {
+  const extension = path.extname(relativePath).toLowerCase();
+  const fileName = path.basename(relativePath, extension).toLowerCase();
+  const directories = path.dirname(relativePath).toLowerCase().split(path.sep).filter((part) => part !== ".");
+  if (BRAND_ICON_EXCLUDED_NAME_RE.test(fileName)) return null;
+
+  let score: number;
+  if (/app[-_]?icon/.test(fileName)) score = 45;
+  else if (fileName.includes("favicon")) score = 40;
+  else if (/icon|mark/.test(fileName)) score = 35;
+  else if (directories.at(-1) === "icons") score = 30;
+  else if (fileName.includes("logo")) score = 25;
+  else return null;
+
+  if (nameTokens.some((token) => fileName.includes(token))) score += 20;
+  if (directories.some((part) => part === "brand" || part === "branding")) score += 15;
+  if (directories.includes("public")) score += 10;
+  if (directories.includes("assets")) score += 5;
+  if (/(^|[-_])(light|dark|mono)([-_]|$)/.test(fileName)) score -= 5;
+  score -= 5 * Math.max(directories.length - 1, 0);
+
+  let sizeDistance = 0;
+  if (extension === ".svg") {
+    // Vector icons scale cleanly, so they beat any PNG export of the same icon.
+    score += 20;
+  } else if (extension === ".png") {
+    const size = await readPngSize(path.join(projectRoot, relativePath));
+    // App icons are square; anything else is a banner, screenshot or wordmark.
+    if (!size || size.width !== size.height) return null;
+    score += 5;
+    if (size.width >= 128 && size.width <= 512) score += 10;
+    else if (size.width >= 64 && size.width < 1024) score += 5;
+    else if (size.width < 64) score -= 10;
+    sizeDistance = Math.abs(size.width - 256);
+  } else if (extension === ".webp") {
+    score += 5;
+  }
+
+  return { relativePath, score, sizeDistance };
+}
+
+/**
+ * Dashboard extension to T3 Code's lookup: walks the repo (depth 5, skipping build output, dependencies and
+ * sub-projects) for icon-like images and returns the best-scoring one, or null when none scores high enough.
+ * Symlinks are not followed.
+ */
+async function findBrandIcon(projectRoot: string): Promise<string | null> {
+  const nameTokens = getProjectNameTokens(projectRoot);
+  const candidatePaths: string[] = [];
+  let visitedEntries = 0;
+
+  async function walk(relativeDirectory: string, depth: number): Promise<void> {
+    let entries;
+    try {
+      entries = await readdir(path.join(projectRoot, relativeDirectory), { withFileTypes: true });
+    } catch (error) {
+      if (isMissingFileError(error) || (error as NodeJS.ErrnoException).code === "EACCES") return;
+      throw error;
+    }
+    for (const entry of entries) {
+      if (++visitedEntries > BRAND_SCAN_MAX_ENTRIES) return;
+      const relativePath = path.join(relativeDirectory, entry.name);
+      if (entry.isDirectory()) {
+        if (depth < BRAND_SCAN_MAX_DEPTH && !BRAND_SCAN_SKIP_DIRS.has(entry.name)) {
+          await walk(relativePath, depth + 1);
+        }
+      } else if (entry.isFile() && BRAND_ICON_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
+        candidatePaths.push(relativePath);
+      }
+    }
+  }
+
+  await walk(".", 1);
+
+  const scored = (
+    await Promise.all(candidatePaths.map((relativePath) => scoreBrandIcon(projectRoot, relativePath, nameTokens)))
+  ).filter((candidate): candidate is IBrandIconCandidate => candidate !== null && candidate.score >= BRAND_ICON_MIN_SCORE);
+  scored.sort(
+    (left, right) =>
+      right.score - left.score ||
+      left.sizeDistance - right.sizeDistance ||
+      left.relativePath.localeCompare(right.relativePath),
+  );
+
+  return findExistingFile(
+    projectRoot,
+    scored.map((candidate) => candidate.relativePath),
+  );
+}
+
 /** Resolves a project's icon without the cache. Returns an absolute real path, or null when there is none. */
 export async function resolveProjectIconUncached(projectPath: string): Promise<string | null> {
   let projectRoot: string;
@@ -306,7 +453,10 @@ export async function resolveProjectIconUncached(projectPath: string): Promise<s
   );
   if (sourceDeclared) return sourceDeclared;
 
-  return findExistingFile(projectRoot, FALLBACK_ICON_CANDIDATES);
+  const flutterDefault = await findExistingFile(projectRoot, FALLBACK_ICON_CANDIDATES);
+  if (flutterDefault) return flutterDefault;
+
+  return findBrandIcon(projectRoot);
 }
 
 const iconCache = new Map<string, IIconCacheEntry>();

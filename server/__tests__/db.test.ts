@@ -66,6 +66,25 @@ function failure(): BeadsCliExecutionResult {
   return { exitCode: 1, stdout: "", stderr: "not a beads project" };
 }
 
+describe("getProjectStats", () => {
+  it("skips the last-updated bd list when includeLastUpdatedAt is false", async () => {
+    const projectPath = createTempRoot();
+    const recordedCommands: IRecordedCommand[] = [];
+    const outputs = new Map([
+      [
+        commandKey(projectPath, ["status", "--json"]),
+        success(JSON.stringify({ schema_version: 1, summary: { total_issues: 3, closed_issues: 1 } })),
+      ],
+    ]);
+    setBeadsCliRunnerForTests(createRunner(outputs, recordedCommands));
+
+    const projects = await getProjectStats([{ name: "example", path: projectPath }], { includeLastUpdatedAt: false });
+
+    expect(projects).toEqual([{ name: "example", path: projectPath, issueCount: 2, lastUpdatedAt: undefined }]);
+    expect(recordedCommands).toEqual([{ cwd: projectPath, args: ["status", "--json"] }]);
+  });
+});
+
 describe("bd CLI project source", () => {
   it("discovers projects through bd where without reading storage files", async () => {
     const rootPath = createTempRoot();

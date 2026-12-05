@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { getProjectStats, scanProjectDirectory, type IProject } from "./db";
+import { getProjectStats, scanProjectDirectory, type IProject, type IProjectStatsOptions } from "./db";
 
 export const PROJECT_SETTINGS_FILE_NAME = ".projects.json";
 
@@ -102,7 +102,10 @@ function writeProjectSettingsState(settingsFilePath: string, entries: IProjectSe
   fs.writeFileSync(settingsFilePath, `${JSON.stringify(nextSettings, null, 2)}\n`);
 }
 
-async function summarizeProjectSettings(settingsFilePath: string): Promise<IProjectSettingsSummary> {
+async function summarizeProjectSettings(
+  settingsFilePath: string,
+  statsOptions: IProjectStatsOptions = {},
+): Promise<IProjectSettingsSummary> {
   const settingsState = readProjectSettingsState(settingsFilePath);
   const candidates: IResolvedProjectCandidate[] = await Promise.all(settingsState.entries.map(async (entry) => {
     const resolvedPath = resolveConfiguredPath(settingsFilePath, entry.path);
@@ -143,7 +146,7 @@ async function summarizeProjectSettings(settingsFilePath: string): Promise<IProj
     .filter((candidate) => candidate.project !== null && candidate.error === null)
     .map((candidate) => candidate.project);
 
-  const projectsWithStats = await getProjectStats(configuredProjects);
+  const projectsWithStats = await getProjectStats(configuredProjects, statsOptions);
   const issueCountByPath = new Map(projectsWithStats.map((project) => [project.path, project.issueCount]));
 
   return {
@@ -179,8 +182,14 @@ function ensureUniqueConfiguredPath(
   }
 }
 
+/** Whether the settings file exists; cheap (no bd calls), but still rejects an invalid file. */
+export function projectSettingsFileExists(settingsFilePath: string): boolean {
+  return readProjectSettingsState(settingsFilePath).exists;
+}
+
 export async function readProjectSettings(settingsFilePath: string): Promise<IProjectSettings> {
-  const summary = await summarizeProjectSettings(settingsFilePath);
+  // The settings dialog shows open-issue counts only, so skip the last-updated lookup.
+  const summary = await summarizeProjectSettings(settingsFilePath, { includeLastUpdatedAt: false });
   return {
     exists: summary.exists,
     projects: summary.projects,
