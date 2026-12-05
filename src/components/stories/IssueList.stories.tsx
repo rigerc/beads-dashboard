@@ -15,7 +15,7 @@ const meta: Meta<typeof IssueList> = {
 export default meta;
 type Story = StoryObj<typeof IssueList>;
 
-const Default: Story = {
+export const Default: Story = {
   args: {
     issues: dashboardStoryFixtures.issues,
     selectedProject: null,
@@ -49,4 +49,22 @@ const Default: Story = {
   },
 };
 
-export { Default as IssueList };
+export const EpicGrouping: Story = {
+  args: {
+    issues: dashboardStoryFixtures.epicIssues,
+    selectedProject: null,
+    onSelectIssue: fn(),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(canvas.getByText("Ship the release notes epic")).toBeVisible();
+    await expect(canvas.getByText("Draft release notes")).toBeVisible();
+    await expect(canvas.getByText("Review release notes")).toBeVisible();
+    await expect(canvas.getByText("1/2")).toBeVisible();
+
+    await userEvent.click(canvas.getByRole("button", { name: /Epics/i }));
+    await expect(canvas.queryByText("No issues found")).not.toBeInTheDocument();
+    await expect(canvas.getByText("Review release notes")).toBeVisible();
+  },
+};

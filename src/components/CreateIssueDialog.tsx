@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/Dialog";
@@ -12,6 +12,11 @@ interface ICreateIssueDialogProps {
   project: string | null;
   projects: { name: string }[];
   onCreated: () => void;
+  /** Parent issue when creating a child from an epic detail panel. */
+  parentIssueId?: string | null;
+  parentProject?: string | null;
+  defaultOpen?: boolean;
+  onClosed?: () => void;
 }
 
 const PRIORITY_OPTIONS = [
@@ -34,8 +39,16 @@ function generateId(): string {
   return crypto.randomUUID();
 }
 
-export function CreateIssueDialog({ project, projects, onCreated }: ICreateIssueDialogProps) {
-  const [open, setOpen] = useState(false);
+export function CreateIssueDialog({
+  project,
+  projects,
+  onCreated,
+  parentIssueId,
+  parentProject,
+  defaultOpen = false,
+  onClosed,
+}: ICreateIssueDialogProps) {
+  const [open, setOpen] = useState(defaultOpen);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,11 +58,21 @@ export function CreateIssueDialog({ project, projects, onCreated }: ICreateIssue
   const [priority, setPriority] = useState(2);
   const [issueType, setIssueType] = useState("task");
 
-  const selectedProject = selectedProjectOverride ?? project ?? "";
+  const isCreatingChild = Boolean(parentIssueId);
+  const selectedProject = isCreatingChild
+    ? (parentProject ?? project ?? "")
+    : (selectedProjectOverride ?? project ?? "");
+
+  useEffect(() => {
+    if (defaultOpen) {
+      setOpen(true);
+    }
+  }, [defaultOpen]);
 
   const handleClose = (): void => {
     resetForm();
     setOpen(false);
+    onClosed?.();
   };
 
   const resetForm = () => {
@@ -84,11 +107,13 @@ export function CreateIssueDialog({ project, projects, onCreated }: ICreateIssue
         description: description.trim() || undefined,
         priority,
         issue_type: issueType,
+        parent: parentIssueId ?? undefined,
       });
 
+      onCreated();
       resetForm();
       setOpen(false);
-      onCreated();
+      onClosed?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create issue");
     } finally {
@@ -101,7 +126,10 @@ export function CreateIssueDialog({ project, projects, onCreated }: ICreateIssue
       open={open}
       onOpenChange={(o) => {
         setOpen(o);
-        if (!o) resetForm();
+        if (!o) {
+          resetForm();
+          onClosed?.();
+        }
       }}
     >
       <DialogTrigger variant="default" size="default">
@@ -110,24 +138,27 @@ export function CreateIssueDialog({ project, projects, onCreated }: ICreateIssue
       </DialogTrigger>
       <DialogContent size="form" surface="deep">
         <DialogHeader>
-          <DialogTitle tone="primary">Create New Issue</DialogTitle>
+          <DialogTitle tone="primary">{isCreatingChild ? "Create Child Issue" : "Create New Issue"}</DialogTitle>
         </DialogHeader>
 
         <Stack as="form" variant="form" onSubmit={handleSubmit}>
-          {/* Project Selection */}
-          <Field label="Project">
-            <NativeSelect
-              value={selectedProject}
-              onChange={(e) => setSelectedProjectOverride(e.target.value)}
-            >
-              <option value="">Select a project...</option>
-              {projects.map((p) => (
-                <option key={p.name} value={p.name}>
-                  {p.name}
-                </option>
-              ))}
-            </NativeSelect>
-          </Field>
+          {/* Project Selection, or the fixed parent when adding an epic child */}
+          {isCreatingChild ? (
+            <Field label="Parent epic">
+              <Input type="text" variant="surface" value={parentIssueId ?? ""} readOnly />
+            </Field>
+          ) : (
+            <Field label="Project">
+              <NativeSelect value={selectedProject} onChange={(e) => setSelectedProjectOverride(e.target.value)}>
+                <option value="">Select a project...</option>
+                {projects.map((p) => (
+                  <option key={p.name} value={p.name}>
+                    {p.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+          )}
 
           {/* Title */}
           <Field label="Title *">
@@ -154,10 +185,7 @@ export function CreateIssueDialog({ project, projects, onCreated }: ICreateIssue
           {/* Priority & Type */}
           <Stack variant="fieldGrid">
             <Field label="Priority">
-              <NativeSelect
-                value={priority}
-                onChange={(e) => setPriority(Number(e.target.value))}
-              >
+              <NativeSelect value={priority} onChange={(e) => setPriority(Number(e.target.value))}>
                 {PRIORITY_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
@@ -166,10 +194,7 @@ export function CreateIssueDialog({ project, projects, onCreated }: ICreateIssue
               </NativeSelect>
             </Field>
             <Field label="Type">
-              <NativeSelect
-                value={issueType}
-                onChange={(e) => setIssueType(e.target.value)}
-              >
+              <NativeSelect value={issueType} onChange={(e) => setIssueType(e.target.value)}>
                 {TYPE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
@@ -184,18 +209,10 @@ export function CreateIssueDialog({ project, projects, onCreated }: ICreateIssue
 
           {/* Actions */}
           <Stack variant="actions">
-            <Button
-              type="button"
-              onClick={handleClose}
-              variant="inline"
-              size="default"
-            >
+            <Button type="button" onClick={handleClose} variant="inline" size="default">
               Cancel
             </Button>
-            <Button
-              type="submit"
-              disabled={isSubmitting}
-            >
+            <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? "Creating..." : "Create Issue"}
             </Button>
           </Stack>

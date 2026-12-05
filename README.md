@@ -16,6 +16,7 @@ A web dashboard for [beads](https://github.com/steveyegge/beads), the local-firs
 - Project icons discovered from each repo (favicons, `assets/icon.svg`, `<link rel="icon">` in `index.html`, …) using T3 Code's lookup order, with a coloured letter tile when none is found
 - Issue listing, details, statistics, labels, and edits routed through `bd`
 - List and Kanban views
+- Epic support: child issues grouped under their epic, progress indicators, parent/child navigation, create child from an epic, and close an epic once every child is complete
 - Inline editing for titles, descriptions, notes, labels, and due dates
 - On-demand git branch/worktree diffs for ticket branches whose branch name or worktree path contains the issue ID
 - Statistics and project-level summaries

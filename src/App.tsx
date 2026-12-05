@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import { useState, useEffect, useCallback } from "react";
-import type { IProject, ISsue, IssueGitDiff, IssueStatus } from "./types";
+import type { IProject, ISsue, IssueGitDiff, IssueStatus, ICreateChildRequest } from "./types";
 import {
   fetchProjects,
   fetchIssues,
@@ -38,6 +38,7 @@ export function App(): JSX.Element {
   const [isLoadingIssueGitDiff, setIsLoadingIssueGitDiff] = useState(false);
   const [issueGitDiffError, setIssueGitDiffError] = useState<string | null>(null);
   const [isNavigationOpen, setIsNavigationOpen] = useState(false);
+  const [createChildRequest, setCreateChildRequest] = useState<ICreateChildRequest | null>(null);
 
   // Load projects
   const loadProjects = useCallback(async (options: ILoadProjectsOptions = {}): Promise<IProject[]> => {
@@ -205,6 +206,22 @@ export function App(): JSX.Element {
     }
   }, []);
 
+  const handleIssueCreated = useCallback(async () => {
+    await Promise.all([loadIssues(), loadProjects()]);
+
+    // A newly created child changes the open epic's progress and child list.
+    if (!selectedIssue?.project) {
+      return;
+    }
+
+    try {
+      const fullIssue = await fetchIssue(selectedIssue.project, selectedIssue.id, { includeRelated: true });
+      setSelectedIssue({ ...fullIssue, project: selectedIssue.project });
+    } catch (error) {
+      console.error("Failed to refresh issue after create:", error);
+    }
+  }, [loadIssues, loadProjects, selectedIssue]);
+
   // Handle selecting a linked issue (from dependencies)
   const handleSelectLinkedIssue = async (issueId: string) => {
     // Find the project for this issue
@@ -266,6 +283,15 @@ export function App(): JSX.Element {
     if (!selectedIssue) return;
     setIsDeleteConfirmationOpen(true);
   }, [selectedIssue]);
+
+  const handleAddChild = useCallback(() => {
+    if (!selectedIssue?.project) return;
+    setCreateChildRequest({ parentId: selectedIssue.id, project: selectedIssue.project });
+  }, [selectedIssue]);
+
+  const handleCreateChildHandled = useCallback(() => {
+    setCreateChildRequest(null);
+  }, []);
 
   const handleCancelDelete = useCallback(() => {
     setIsDeleteConfirmationOpen(false);
@@ -521,9 +547,10 @@ export function App(): JSX.Element {
         onOpenNavigation={() => setIsNavigationOpen(true)}
         focusedIndex={focusedIssueIndex}
         projects={projects}
+        createChildRequest={createChildRequest}
+        onCreateChildHandled={handleCreateChildHandled}
         onIssueCreated={() => {
-          loadIssues();
-          loadProjects();
+          void handleIssueCreated();
         }}
       />
       <IssueDetail
@@ -542,6 +569,7 @@ export function App(): JSX.Element {
         onConfirmDelete={handleConfirmDelete}
         onTogglePin={handleTogglePin}
         onSelectIssue={handleSelectLinkedIssue}
+        onAddChild={handleAddChild}
         gitDiff={issueGitDiff}
         isLoadingGitDiff={isLoadingIssueGitDiff}
         gitDiffError={issueGitDiffError}

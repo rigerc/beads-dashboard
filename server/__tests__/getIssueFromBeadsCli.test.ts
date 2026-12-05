@@ -8,7 +8,10 @@ type RecordedCommand = {
   args: string[];
 };
 
-function createRunner(outputs: Map<string, BeadsCliExecutionResult>, recordedCommands: RecordedCommand[]): BeadsCliRunner {
+function createRunner(
+  outputs: Map<string, BeadsCliExecutionResult>,
+  recordedCommands: RecordedCommand[],
+): BeadsCliRunner {
   return async (args, cwd) => {
     recordedCommands.push({ cwd, args });
     const output = outputs.get(args.join(" "));
@@ -166,6 +169,7 @@ describe("getIssueFromBeadsCli", () => {
           priority: 3,
         },
       ],
+      children: [],
       events: [
         {
           id: 1,
@@ -295,10 +299,171 @@ describe("getIssueFromBeadsCli", () => {
       labels: [],
       dependencies: [],
       blockedBy: [],
+      children: [],
       events: [],
       comments: [],
       isReady: true,
       blockedByCount: 0,
     });
+  });
+
+  it("separates epic children from blocked-by issues", async () => {
+    const recordedCommands: RecordedCommand[] = [];
+    const runner = createRunner(
+      new Map([
+        [
+          "show bd-epic --json --long",
+          {
+            exitCode: 0,
+            stdout: JSON.stringify([
+              {
+                id: "bd-epic",
+                title: "Epic work",
+                description: "Ship the epic",
+                status: "open",
+                priority: 1,
+                issue_type: "epic",
+                assignee: null,
+                created_at: "2026-05-01T10:00:00Z",
+                updated_at: "2026-05-01T10:00:00Z",
+                closed_at: null,
+                labels: [],
+                dependencies: [],
+                dependency_count: 0,
+                comments: [],
+              },
+            ]),
+            stderr: "",
+          },
+        ],
+        [
+          "show bd-epic --json --long --refs",
+          {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              "bd-epic": [
+                {
+                  id: "bd-epic.1",
+                  title: "First child",
+                  status: "closed",
+                  priority: 2,
+                  issue_type: "task",
+                  dependency_type: "parent-child",
+                  created_at: "2026-05-01T10:05:00Z",
+                  created_by: "alex",
+                  closed_at: "2026-05-02T10:00:00Z",
+                },
+                {
+                  id: "bd-other",
+                  title: "External dependent",
+                  status: "open",
+                  priority: 3,
+                  issue_type: "task",
+                  dependency_type: "blocks",
+                  created_at: "2026-05-01T10:06:00Z",
+                  created_by: "alex",
+                },
+              ],
+            }),
+            stderr: "",
+          },
+        ],
+        [
+          "history bd-epic --json",
+          {
+            exitCode: 0,
+            stdout: JSON.stringify([]),
+            stderr: "",
+          },
+        ],
+      ]),
+      recordedCommands,
+    );
+
+    const issue = await getIssueFromBeadsCli("/projects/example", "bd-epic", { includeRelated: true, runner });
+
+    assert(issue);
+    expect(issue.children).toEqual([
+      {
+        id: "bd-epic.1",
+        title: "First child",
+        status: "closed",
+        priority: 2,
+        issue_type: "task",
+        closed_at: "2026-05-02T10:00:00Z",
+      },
+    ]);
+    expect(issue.blockedBy?.map((dependency) => dependency.issue_id)).toEqual(["bd-other"]);
+  });
+
+  it("derives a child's parent without counting the parent edge as a blocker", async () => {
+    const recordedCommands: RecordedCommand[] = [];
+    const runner = createRunner(
+      new Map([
+        [
+          "show bd-epic.1 --json --long",
+          {
+            exitCode: 0,
+            stdout: JSON.stringify([
+              {
+                id: "bd-epic.1",
+                title: "First child",
+                description: "Child work",
+                status: "open",
+                priority: 2,
+                issue_type: "task",
+                assignee: null,
+                created_at: "2026-05-01T10:05:00Z",
+                updated_at: "2026-05-01T10:05:00Z",
+                closed_at: null,
+                parent: "bd-epic",
+                labels: [],
+                dependencies: [
+                  {
+                    id: "bd-epic",
+                    title: "Epic work",
+                    status: "open",
+                    priority: 1,
+                    issue_type: "epic",
+                    dependency_type: "parent-child",
+                    created_at: "2026-05-01T10:05:00Z",
+                    created_by: "alex",
+                  },
+                ],
+                dependency_count: 1,
+                comments: [],
+              },
+            ]),
+            stderr: "",
+          },
+        ],
+        [
+          "show bd-epic.1 --json --long --refs",
+          {
+            exitCode: 0,
+            stdout: JSON.stringify({ "bd-epic.1": null }),
+            stderr: "",
+          },
+        ],
+        [
+          "history bd-epic.1 --json",
+          {
+            exitCode: 0,
+            stdout: JSON.stringify([]),
+            stderr: "",
+          },
+        ],
+      ]),
+      recordedCommands,
+    );
+
+    const issue = await getIssueFromBeadsCli("/projects/example", "bd-epic.1", { includeRelated: true, runner });
+
+    assert(issue);
+    expect(issue.parent).toBe("bd-epic");
+    expect(issue.dependencies).toEqual([]);
+    expect(issue.children).toEqual([]);
+    expect(issue.blockedByCount).toBe(0);
+    expect(issue.isReady).toBe(true);
   });
 });

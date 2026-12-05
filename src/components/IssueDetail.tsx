@@ -24,6 +24,7 @@ import {
   Pencil,
   Check,
   Plus,
+  Layers,
 } from "lucide-react";
 import type { ISsue, IssueGitDiff, IssueStatus, ISsueEvent } from "../types";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/Sheet";
@@ -61,6 +62,7 @@ interface IIssueDetailProps {
   onConfirmDelete: () => void;
   onTogglePin?: () => void;
   onSelectIssue?: (issueId: string) => void;
+  onAddChild?: () => void;
   gitDiff?: IssueGitDiff | null;
   isLoadingGitDiff?: boolean;
   gitDiffError?: string | null;
@@ -222,6 +224,7 @@ export function IssueDetail({
   onConfirmDelete,
   onTogglePin,
   onSelectIssue,
+  onAddChild,
   gitDiff = null,
   isLoadingGitDiff = false,
   gitDiffError = null,
@@ -273,6 +276,13 @@ export function IssueDetail({
 
   const hasDependencies =
     (issue.dependencies && issue.dependencies.length > 0) || (issue.blockedBy && issue.blockedBy.length > 0);
+  const blockers = (issue.dependencies ?? []).filter((dependency) => dependency.type !== "parent-child");
+  const dependents = (issue.blockedBy ?? []).filter((dependency) => dependency.type !== "parent-child");
+  const epicChildren = issue.children ?? [];
+  const closedChildCount = epicChildren.filter((child) => child.status === "closed").length;
+  const isEpic = issue.issue_type === "epic";
+  const canCloseEpic =
+    isEpic && epicChildren.length > 0 && closedChildCount === epicChildren.length && issue.status !== "closed";
   const hasLabels = issue.labels && issue.labels.length > 0;
   const hasEvents = issue.events && issue.events.length > 0;
   const hasComments = issue.comments && issue.comments.length > 0;
@@ -446,6 +456,88 @@ export function IssueDetail({
         {/* Content */}
         <ScrollArea layout="fill" overflow="hidden" axis="vertical">
           <Stack variant="contentPadded">
+            {/* Parent issue */}
+            {issue.parent && (
+              <Stack as="section" variant="section">
+                <SectionHeading icon={Layers}>Parent issue</SectionHeading>
+                <Button onClick={() => onSelectIssue?.(issue.parent!)} variant="dependency" size="dependency">
+                  <Icon icon={Layers} size="xs" tone="accent" />
+                  <Text variant="issueRowId" wrap="truncate" title={issue.parent}>
+                    {issue.parent}
+                  </Text>
+                  <Text variant="body" wrap="truncate">
+                    Open parent issue
+                  </Text>
+                </Button>
+              </Stack>
+            )}
+
+            {/* Epic children */}
+            {isEpic && (
+              <Stack as="section" variant="section">
+                <SectionHeading>Children</SectionHeading>
+                <Stack variant="rowWide">
+                  <Text variant="muted">
+                    {epicChildren.length > 0
+                      ? `${closedChildCount} of ${epicChildren.length} complete`
+                      : "No child issues yet."}
+                  </Text>
+                  {onAddChild && (
+                    <Button onClick={onAddChild} variant="subtle" size="xs">
+                      <Icon icon={Plus} size="xs" />
+                      Add child
+                    </Button>
+                  )}
+                </Stack>
+                {epicChildren.length > 0 && (
+                  <>
+                    <span className="h-1.5 w-full overflow-hidden rounded-full bg-surface">
+                      <span
+                        className="block h-full rounded-full bg-[var(--color-status-closed)]"
+                        style={{
+                          width: `${Math.round((closedChildCount / epicChildren.length) * 100)}%`,
+                        }}
+                      />
+                    </span>
+                    <Stack variant="list">
+                      {epicChildren.map((child) => (
+                        <Button
+                          key={child.id}
+                          onClick={() => onSelectIssue?.(child.id)}
+                          variant="dependency"
+                          size="dependency"
+                        >
+                          <Icon
+                            icon={child.status === "closed" ? CheckCircle2 : Circle}
+                            size="xs"
+                            tone={child.status}
+                          />
+                          <Text variant="issueRowId" wrap="truncate" title={child.id}>
+                            {child.id}
+                          </Text>
+                          <Text variant="body" wrap="truncate">
+                            {child.title}
+                          </Text>
+                          <Badge state={child.status === "closed" ? "statusClosed" : "secondary"}>{child.status}</Badge>
+                        </Button>
+                      ))}
+                    </Stack>
+                  </>
+                )}
+                {canCloseEpic && (
+                  <Panel variant="calloutSuccess">
+                    <Stack variant="rowWide">
+                      <Text variant="success">All children are complete.</Text>
+                      <Button onClick={() => onUpdateStatus("closed")} size="xs">
+                        <Icon icon={CheckCircle2} size="xs" />
+                        Close epic
+                      </Button>
+                    </Stack>
+                  </Panel>
+                )}
+              </Stack>
+            )}
+
             {/* Description */}
             {(issue.description || onUpdateField) && (
               <Stack as="section" variant="section">
@@ -716,12 +808,12 @@ export function IssueDetail({
               <Stack as="section" variant="section">
                 <SectionHeading icon={GitBranch}>Dependencies</SectionHeading>
                 <Stack variant="cardList">
-                  {/* Blocked By */}
-                  {issue.blockedBy && issue.blockedBy.length > 0 && (
+                  {/* Blocked By (issues this issue depends on) */}
+                  {blockers.length > 0 && (
                     <Stack variant="section">
                       <Text variant="danger">Blocked by:</Text>
                       <Stack variant="list">
-                        {issue.blockedBy.map((dep) => (
+                        {blockers.map((dep) => (
                           <Button
                             key={dep.depends_on_id}
                             onClick={() => onSelectIssue?.(dep.depends_on_id)}
@@ -743,12 +835,12 @@ export function IssueDetail({
                       </Stack>
                     </Stack>
                   )}
-                  {/* Blocks (this issue blocks) */}
-                  {issue.dependencies && issue.dependencies.length > 0 && (
+                  {/* Blocks (issues that depend on this one) */}
+                  {dependents.length > 0 && (
                     <Stack variant="section">
                       <Text variant="warning">Blocks:</Text>
                       <Stack variant="list">
-                        {issue.dependencies.map((dep) => (
+                        {dependents.map((dep) => (
                           <Button
                             key={dep.issue_id}
                             onClick={() => onSelectIssue?.(dep.issue_id)}

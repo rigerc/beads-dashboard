@@ -22,6 +22,20 @@ export interface IProjectSettings {
   projects: IConfiguredProjectSetting[];
 }
 
+export interface IEpicChild {
+  id: string;
+  title: string;
+  status: IssueStatus;
+  priority: number;
+  issue_type: string;
+  closed_at?: string | null;
+}
+
+export interface IEpicProgress {
+  closed: number;
+  total: number;
+}
+
 export interface ISsue {
   id: string;
   title: string;
@@ -34,6 +48,10 @@ export interface ISsue {
   updated_at: string;
   closed_at: string | null;
   project?: string;
+  /** ID of the parent issue when this issue belongs to an epic or other hierarchy. */
+  parent?: string | null;
+  /** Direct children, populated for hydrated epic details. */
+  children?: IEpicChild[];
   // Extended fields
   design?: string;
   acceptance_criteria?: string;
@@ -66,6 +84,8 @@ export interface IDependency {
   title?: string;
   status?: string;
   priority?: number;
+  issue_type?: string;
+  closed_at?: string | null;
 }
 
 export type DependencyType = "blocks" | "related" | "parent-child" | "discovered-from";
@@ -120,7 +140,7 @@ export interface ILabelCount {
 }
 
 export type ViewMode = "compact" | "comfortable" | "kanban";
-export type StatusFilter = "all" | "open" | "in_progress" | "closed" | "ready" | "blocked" | "overdue";
+export type StatusFilter = "all" | "open" | "in_progress" | "closed" | "ready" | "blocked" | "overdue" | "epics";
 
 export type IssueUpdate = Partial<Pick<ISsue, "status" | "priority" | "title" | "description" | "notes" | "due_at">>;
 
@@ -138,6 +158,12 @@ export interface ICreateIssueData {
   priority?: number;
   issue_type?: string;
   assignee?: string;
+  parent?: string;
+}
+
+export interface ICreateChildRequest {
+  parentId: string;
+  project: string;
 }
 
 export interface IDependenciesResponse {

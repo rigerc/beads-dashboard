@@ -11,6 +11,8 @@ export interface ICreateIssueData {
   priority?: number;
   issue_type?: string;
   assignee?: string;
+  /** Create this issue as a child of an epic or other parent issue. */
+  parent?: string;
 }
 
 export interface IProjectIssuesOptions {
@@ -79,7 +81,18 @@ const statusSummaryCache = new TtlCache<IStatusSummary>({ getTtlMs: () => status
 const lastUpdatedAtCache = new TtlCache<string | null>({ getTtlMs: () => lastUpdatedAtTtlMs });
 const projectScanCache = new TtlCache<IProject | null>({ getTtlMs: () => projectScanTtlMs });
 
-const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", ".next", ".nuxt", "coverage", "__pycache__", ".venv", "venv"]);
+const SKIP_DIRS = new Set([
+  "node_modules",
+  ".git",
+  "dist",
+  "build",
+  ".next",
+  ".nuxt",
+  "coverage",
+  "__pycache__",
+  ".venv",
+  "venv",
+]);
 
 let beadsCliRunner: BeadsCliRunner = runBeadsCli;
 
@@ -91,6 +104,15 @@ export interface IProject {
   lastUpdatedAt?: string;
   /** Present when the project has an icon; changes with the icon file. See `server/projectIcons.ts`. */
   iconVersion?: string;
+}
+
+export interface IEpicChild {
+  id: string;
+  title: string;
+  status: IIssue["status"];
+  priority: number;
+  issue_type: string;
+  closed_at?: string | null;
 }
 
 export interface IIssue {
@@ -106,6 +128,10 @@ export interface IIssue {
   closed_at: string | null;
   deleted_at?: string | null;
   project?: string;
+  /** ID of the parent issue when this issue belongs to an epic or other hierarchy. */
+  parent?: string | null;
+  /** Direct children, populated for hydrated epic details from `bd show --refs`. */
+  children?: IEpicChild[];
   design?: string;
   acceptance_criteria?: string;
   notes?: string;
@@ -133,6 +159,8 @@ export interface IDependency {
   title?: string;
   status?: string;
   priority?: number;
+  issue_type?: string;
+  closed_at?: string | null;
 }
 
 export interface IIssueEvent {
@@ -279,7 +307,13 @@ function getArrayProperty(value: IJsonObjectMap, propertyName: string): unknown[
 }
 
 function normalizeIssueStatus(status: string | undefined): IIssue["status"] {
-  if (status === "open" || status === "in_progress" || status === "closed" || status === "blocked" || status === "deferred") {
+  if (
+    status === "open" ||
+    status === "in_progress" ||
+    status === "closed" ||
+    status === "blocked" ||
+    status === "deferred"
+  ) {
     return status;
   }
 
@@ -313,6 +347,11 @@ function normalizeIssue(value: unknown): IIssue[] {
   const labels = getArrayProperty(value, "labels").filter((label) => typeof label === "string");
   if (labels.length > 0) {
     issue.labels = labels;
+  }
+
+  const parent = getNullableStringProperty(value, "parent");
+  if (parent) {
+    issue.parent = parent;
   }
 
   const dependencyCount = getNumberProperty(value, "dependency_count");
@@ -670,7 +709,16 @@ export async function getProjectStats(projects: IProject[], options: IProjectSta
 }
 
 // `bd list --sort updated` puts the most recently updated issue first, so one row is enough.
-const LAST_UPDATED_ISSUE_ARGS: BeadsCliArgs = ["list", "--json", "--all", "--no-pager", "--sort", "updated", "--limit", "1"];
+const LAST_UPDATED_ISSUE_ARGS: BeadsCliArgs = [
+  "list",
+  "--json",
+  "--all",
+  "--no-pager",
+  "--sort",
+  "updated",
+  "--limit",
+  "1",
+];
 
 async function getLastUpdatedAt(projectPath: string): Promise<string | undefined> {
   const cachedLastUpdatedAt = lastUpdatedAtCache.get(projectPath);
@@ -712,13 +760,24 @@ export async function createIssue(projectPath: string, data: ICreateIssueData): 
   if (data.assignee !== undefined) {
     args.push("--assignee", data.assignee);
   }
+  if (data.parent !== undefined) {
+    args.push("--parent", data.parent);
+  }
 
   const result = await beadsCliRunner(args, projectPath);
   return result.exitCode === 0;
 }
 
-async function updateIssueField(projectPath: string, issueId: string, flagName: string, value: IssueFieldValue): Promise<boolean> {
-  const result = await beadsCliRunner(["update", issueId, flagName, value === null ? "" : String(value), "--json"], projectPath);
+async function updateIssueField(
+  projectPath: string,
+  issueId: string,
+  flagName: string,
+  value: IssueFieldValue,
+): Promise<boolean> {
+  const result = await beadsCliRunner(
+    ["update", issueId, flagName, value === null ? "" : String(value), "--json"],
+    projectPath,
+  );
   return result.exitCode === 0;
 }
 
@@ -734,7 +793,11 @@ export async function updateIssueTitle(projectPath: string, issueId: string, tit
   return updateIssueField(projectPath, issueId, "--title", title);
 }
 
-export async function updateIssueDescription(projectPath: string, issueId: string, description: string): Promise<boolean> {
+export async function updateIssueDescription(
+  projectPath: string,
+  issueId: string,
+  description: string,
+): Promise<boolean> {
   return updateIssueField(projectPath, issueId, "--description", description);
 }
 
@@ -784,7 +847,8 @@ export async function getReadyIssues(projectPath: string): Promise<IIssue[]> {
     throw new Error("bd ready JSON was not an array");
   }
 
-  return sortIssues(payload.flatMap(normalizeIssue));
+  // Epics are containers, so they are not actionable ready work even though bd lists them.
+  return sortIssues(payload.flatMap(normalizeIssue)).filter((issue) => issue.issue_type !== "epic");
 }
 
 export async function getBlockedIssues(projectPath: string): Promise<IBlockedIssue[]> {
@@ -794,7 +858,12 @@ export async function getBlockedIssues(projectPath: string): Promise<IBlockedIss
     throw new Error("bd blocked JSON was not an array");
   }
 
-  return sortIssues(payload.flatMap(normalizeIssue)).map((issue) => ({ ...issue, blocked_by_count: issue.blockedByCount ?? 0 }));
+  return sortIssues(payload.flatMap(normalizeIssue))
+    .filter((issue) => issue.issue_type !== "epic")
+    .map((issue) => ({
+      ...issue,
+      blocked_by_count: issue.blockedByCount ?? 0,
+    }));
 }
 
 export async function toggleIssuePinned(projectPath: string, issueId: string): Promise<boolean> {
@@ -804,7 +873,10 @@ export async function toggleIssuePinned(projectPath: string, issueId: string): P
   }
 
   const pinnedValue = issue.pinned === 1 ? "false" : "true";
-  const result = await beadsCliRunner(["update", issueId, "--set-metadata", `pinned=${pinnedValue}`, "--json"], projectPath);
+  const result = await beadsCliRunner(
+    ["update", issueId, "--set-metadata", `pinned=${pinnedValue}`, "--json"],
+    projectPath,
+  );
   return result.exitCode === 0;
 }
 

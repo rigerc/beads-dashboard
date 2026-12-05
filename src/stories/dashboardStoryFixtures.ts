@@ -57,8 +57,8 @@ const issues: ISsue[] = [
     labels: ["frontend", "urgent"],
     blockedBy: [
       {
-        issue_id: "ALPHA-101",
-        depends_on_id: "BETA-201",
+        issue_id: "BETA-201",
+        depends_on_id: "ALPHA-101",
         type: "blocks",
         created_at: daysAgo(2),
         created_by: "alex",
@@ -69,8 +69,8 @@ const issues: ISsue[] = [
     ],
     dependencies: [
       {
-        issue_id: "GAMMA-301",
-        depends_on_id: "ALPHA-101",
+        issue_id: "ALPHA-101",
+        depends_on_id: "GAMMA-301",
         type: "blocks",
         created_at: daysAgo(1),
         created_by: "alex",
@@ -206,6 +206,54 @@ const issues: ISsue[] = [
   },
 ];
 
+const epicChildren: ISsue[] = [
+  {
+    id: "GAMMA-301.1",
+    project: "gamma",
+    title: "Draft release notes",
+    description: "Write the first draft of the release notes.",
+    status: "closed",
+    priority: 3,
+    issue_type: "task",
+    assignee: "Riley",
+    created_at: daysAgo(7),
+    updated_at: daysAgo(2),
+    closed_at: daysAgo(2),
+    parent: "GAMMA-301",
+    isReady: false,
+  },
+  {
+    id: "GAMMA-301.2",
+    project: "gamma",
+    title: "Review release notes",
+    description: "Review the draft before publishing.",
+    status: "open",
+    priority: 3,
+    issue_type: "task",
+    assignee: null,
+    created_at: daysAgo(6),
+    updated_at: daysAgo(1),
+    closed_at: null,
+    parent: "GAMMA-301",
+    isReady: true,
+  },
+];
+
+const epicIssue: ISsue = {
+  ...issues[5],
+  title: "Ship the release notes epic",
+  description: "Coordinate the release notes work for the next release.",
+  isReady: false,
+  children: epicChildren.map((child) => ({
+    id: child.id,
+    title: child.title,
+    status: child.status,
+    priority: child.priority,
+    issue_type: child.issue_type,
+    closed_at: child.closed_at,
+  })),
+};
+
 const projectSettings: IProjectSettings = {
   exists: true,
   projects: [
@@ -246,4 +294,7 @@ export const dashboardStoryFixtures = {
   blockedIssue: issues[3],
   closedIssue: issues[4],
   deferredIssue: issues[5],
+  epicIssue,
+  epicChildIssue: epicChildren[1],
+  epicIssues: [epicIssue, ...epicChildren],
 };

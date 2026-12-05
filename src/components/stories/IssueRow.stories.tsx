@@ -64,3 +64,18 @@ export const InProgressStatusBadge: Story = {
     await expect(canvas.getByText("Optimize issue hydration in App bootstrap")).toBeVisible();
   },
 };
+
+export const EpicProgress: Story = {
+  args: {
+    issue: dashboardStoryFixtures.epicIssue,
+    viewMode: "comfortable",
+    onClick: fn(),
+    epicProgress: { closed: 1, total: 2 },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(canvas.getByText("Epic")).toBeVisible();
+    await expect(canvas.getByText("1/2")).toBeVisible();
+  },
+};

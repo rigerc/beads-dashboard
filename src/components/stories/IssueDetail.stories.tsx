@@ -39,7 +39,7 @@ function StatefulIssueDetail(args: ComponentProps<typeof IssueDetail>) {
   );
 }
 
-const Default: Story = {
+export const Default: Story = {
   render: (args) => <StatefulIssueDetail {...args} />,
   args: {
     issue: dashboardStoryFixtures.detailIssue,
@@ -102,4 +102,40 @@ const Default: Story = {
   },
 };
 
-export { Default as IssueDetail };
+export const EpicWithChildren: Story = {
+  render: (args) => <StatefulIssueDetail {...args} />,
+  args: {
+    issue: dashboardStoryFixtures.epicIssue,
+    open: true,
+    onClose: fn(),
+    onUpdateStatus: fn(),
+    onUpdatePriority: fn(),
+    onUpdateField: fn(),
+    onAddLabel: fn(),
+    onRemoveLabel: fn(),
+    onUpdateDueDate: fn(),
+    isDeleteConfirmationOpen: false,
+    onRequestDelete: fn(),
+    onCancelDelete: fn(),
+    onConfirmDelete: fn(),
+    onTogglePin: fn(),
+    onSelectIssue: fn(),
+    onAddChild: fn(),
+    gitDiff: null,
+    isLoadingGitDiff: false,
+    gitDiffError: null,
+    onLoadGitDiff: fn(),
+  },
+  play: async ({ args, canvasElement }) => {
+    const documentBody = within(canvasElement.ownerDocument.body);
+
+    await expect(documentBody.getByText("Children")).toBeVisible();
+    await expect(documentBody.getByText("1 of 2 complete")).toBeVisible();
+
+    await userEvent.click(documentBody.getByRole("button", { name: /Review release notes/i }));
+    await expect(args.onSelectIssue).toHaveBeenCalledWith("GAMMA-301.2");
+
+    await userEvent.click(documentBody.getByRole("button", { name: "Add child" }));
+    await expect(args.onAddChild).toHaveBeenCalledTimes(1);
+  },
+};

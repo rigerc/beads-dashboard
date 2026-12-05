@@ -13,7 +13,15 @@ import {
   Tag,
   X,
 } from "lucide-react";
-import type { ISsue, ViewMode, StatusFilter, IssueStatus, IProject } from "../types";
+import type {
+  ICreateChildRequest,
+  IEpicProgress,
+  ISsue,
+  ViewMode,
+  StatusFilter,
+  IssueStatus,
+  IProject,
+} from "../types";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -60,7 +68,7 @@ const KANBAN_COLUMNS: KanbanColumn[] = [
   { status: "closed", label: "Closed", icon: CheckCircle2, tone: "closed" },
 ];
 
-const STATUS_FILTERS: StatusFilter[] = ["all", "open", "in_progress", "ready", "blocked", "overdue", "closed"];
+const STATUS_FILTERS: StatusFilter[] = ["all", "open", "in_progress", "ready", "blocked", "overdue", "epics", "closed"];
 
 const STATUS_DROPDOWN_FILTERS: StatusFilter[] = ["all", "open", "in_progress", "closed"];
 
@@ -74,11 +82,17 @@ const STATUS_LABELS: Record<StatusLabelKey, string> = {
   deferred: "Deferred",
   ready: "Ready",
   overdue: "Overdue",
+  epics: "Epics",
   closed: "Closed",
 };
 
 type StatusFilterButtonTone = "default" | "accent" | "progress" | "ready" | "overdue" | "blocked";
-type SectionLabelVariant = "sectionLabelOpen" | "sectionLabelProgress" | "sectionLabelBlocked" | "sectionLabelDeferred" | "sectionLabelClosed";
+type SectionLabelVariant =
+  | "sectionLabelOpen"
+  | "sectionLabelProgress"
+  | "sectionLabelBlocked"
+  | "sectionLabelDeferred"
+  | "sectionLabelClosed";
 
 interface IStatusFilterCountProps {
   status: StatusFilter;
@@ -93,8 +107,13 @@ interface IIssueSectionProps {
   onSelectIssue: (issue: ISsue) => void;
 }
 
+interface IStatusFilterCountProps {
+  status: StatusFilter;
+  count: number;
+}
+
 function getStatusFilterButtonTone(status: StatusFilter): StatusFilterButtonTone {
-  if (status === "all" || status === "open") {
+  if (status === "all" || status === "open" || status === "epics") {
     return "accent";
   }
 
@@ -110,7 +129,7 @@ function getStatusFilterButtonTone(status: StatusFilter): StatusFilterButtonTone
 }
 
 function StatusFilterCount({ status, count }: IStatusFilterCountProps): JSX.Element {
-  if (status === "all") {
+  if (status === "all" || status === "epics") {
     return <Text variant="monoMuted">{count}</Text>;
   }
 
@@ -167,6 +186,49 @@ function IssueSection({
   );
 }
 
+interface IEpicGroupProps {
+  epic: ISsue;
+  childIssues: ISsue[];
+  viewMode: ViewMode;
+  focusedIssueId?: string;
+  progress?: IEpicProgress;
+  onSelectIssue: (issue: ISsue) => void;
+}
+
+function EpicGroup({
+  epic,
+  childIssues,
+  viewMode,
+  focusedIssueId,
+  progress,
+  onSelectIssue,
+}: IEpicGroupProps): JSX.Element {
+  return (
+    <Stack>
+      <IssueRow
+        issue={epic}
+        viewMode={viewMode}
+        onClick={() => onSelectIssue(epic)}
+        isFocused={focusedIssueId === epic.id}
+        epicProgress={progress}
+      />
+      {childIssues.length > 0 && (
+        <div className="ml-3 border-l border-border/60">
+          {childIssues.map((child) => (
+            <IssueRow
+              key={child.id}
+              issue={child}
+              viewMode={viewMode}
+              onClick={() => onSelectIssue(child)}
+              isFocused={focusedIssueId === child.id}
+            />
+          ))}
+        </div>
+      )}
+    </Stack>
+  );
+}
+
 interface ISsueListProps {
   issues: ISsue[];
   selectedProject: string | null;
@@ -176,6 +238,8 @@ interface ISsueListProps {
   focusedIndex?: number;
   projects?: IProject[];
   onIssueCreated?: () => void;
+  createChildRequest?: ICreateChildRequest | null;
+  onCreateChildHandled?: () => void;
   /** Opens the project navigation sheet; its button only shows below the md breakpoint. */
   onOpenNavigation?: () => void;
 }
@@ -189,6 +253,8 @@ export function IssueList({
   focusedIndex = -1,
   projects = [],
   onIssueCreated,
+  createChildRequest,
+  onCreateChildHandled,
   onOpenNavigation,
 }: ISsueListProps): JSX.Element {
   const [viewMode, setViewMode] = useState<ViewMode>("comfortable");
@@ -209,6 +275,41 @@ export function IssueList({
     return Array.from(labelSet).sort();
   }, [issues]);
 
+  const childrenByParent = useMemo(() => {
+    const map = new Map<string, ISsue[]>();
+    issues.forEach((issue) => {
+      const parentId = issue.parent;
+      if (!parentId) {
+        return;
+      }
+
+      const siblings = map.get(parentId) ?? [];
+      siblings.push(issue);
+      map.set(parentId, siblings);
+    });
+    return map;
+  }, [issues]);
+
+  const epicProgressById = useMemo(() => {
+    const map = new Map<string, IEpicProgress>();
+    issues.forEach((issue) => {
+      if (issue.issue_type !== "epic") {
+        return;
+      }
+
+      const epicChildren = childrenByParent.get(issue.id) ?? [];
+      if (epicChildren.length === 0) {
+        return;
+      }
+
+      map.set(issue.id, {
+        closed: epicChildren.filter((child) => child.status === "closed").length,
+        total: epicChildren.length,
+      });
+    });
+    return map;
+  }, [childrenByParent, issues]);
+
   const toggleLabelFilter = (label: string) => {
     setLabelFilters((prev) => (prev.includes(label) ? prev.filter((l) => l !== label) : [...prev, label]));
   };
@@ -221,15 +322,20 @@ export function IssueList({
     return new Date(issue.due_at) < new Date();
   };
 
-  // Filter issues
-  const filteredIssues = issues.filter((issue) => {
-    // Special filters
-    if (statusFilter === "ready") {
-      if (!issue.isReady) return false;
-    } else if (statusFilter === "overdue") {
-      if (!isOverdue(issue)) return false;
-    } else if (statusFilter !== "all" && issue.status !== statusFilter) {
-      return false;
+  const matchesIssueFilters = (issue: ISsue, applyStatusFilter: boolean): boolean => {
+    if (applyStatusFilter) {
+      if (statusFilter === "epics") {
+        if (issue.issue_type !== "epic") return false;
+      } else if (statusFilter === "ready") {
+        // Epics are containers, not actionable work.
+        if (issue.issue_type === "epic" || !issue.isReady) return false;
+      } else if (statusFilter === "overdue") {
+        if (!isOverdue(issue)) return false;
+      } else if (statusFilter === "blocked") {
+        if (issue.issue_type === "epic" || issue.status !== "blocked") return false;
+      } else if (statusFilter !== "all" && issue.status !== statusFilter) {
+        return false;
+      }
     }
 
     // Label filter - issue must have ALL selected labels
@@ -248,22 +354,38 @@ export function IssueList({
       );
     }
     return true;
-  });
+  };
+
+  const filteredIssues = issues.filter((issue) => matchesIssueFilters(issue, true));
+
+  const epicGroups = filteredIssues
+    .filter((issue) => issue.issue_type === "epic")
+    .map((epic) => ({
+      epic,
+      children: (childrenByParent.get(epic.id) ?? []).filter((child) => matchesIssueFilters(child, false)),
+    }));
+
+  // Children are shown under their epic; keep them out of the standalone status sections.
+  const displayedEpicIds = new Set(epicGroups.map((group) => group.epic.id));
+  const standaloneIssues = filteredIssues.filter(
+    (issue) => issue.issue_type !== "epic" && (!issue.parent || !displayedEpicIds.has(issue.parent)),
+  );
 
   // Group by status
-  const openIssues = filteredIssues.filter((i) => i.status === "open");
-  const inProgressIssues = filteredIssues.filter((i) => i.status === "in_progress");
-  const blockedIssues = filteredIssues.filter((i) => i.status === "blocked");
-  const deferredIssues = filteredIssues.filter((i) => i.status === "deferred");
-  const closedIssues = filteredIssues.filter((i) => i.status === "closed");
+  const openIssues = standaloneIssues.filter((i) => i.status === "open");
+  const inProgressIssues = standaloneIssues.filter((i) => i.status === "in_progress");
+  const blockedIssues = standaloneIssues.filter((i) => i.status === "blocked");
+  const deferredIssues = standaloneIssues.filter((i) => i.status === "deferred");
+  const closedIssues = standaloneIssues.filter((i) => i.status === "closed");
 
   const statusCounts: Record<StatusFilter, number> = {
     all: issues.length,
     open: issues.filter((i) => i.status === "open").length,
     in_progress: issues.filter((i) => i.status === "in_progress").length,
-    blocked: issues.filter((i) => i.status === "blocked").length,
-    ready: issues.filter((i) => i.isReady).length,
+    blocked: issues.filter((i) => i.status === "blocked" && i.issue_type !== "epic").length,
+    ready: issues.filter((i) => i.isReady && i.issue_type !== "epic").length,
     overdue: issues.filter((i) => isOverdue(i)).length,
+    epics: issues.filter((i) => i.issue_type === "epic").length,
     closed: issues.filter((i) => i.status === "closed").length,
   };
 
@@ -290,8 +412,12 @@ export function IssueList({
                 </Stack>
               )}
               <Stack variant="navTextBlock">
-                <Text as="h1" variant="title" wrap="truncate">{selectedProject || "All Projects"}</Text>
-                <Text as="p" variant="monoMuted">{filteredIssues.length} issues</Text>
+                <Text as="h1" variant="title" wrap="truncate">
+                  {selectedProject || "All Projects"}
+                </Text>
+                <Text as="p" variant="monoMuted">
+                  {filteredIssues.length} issues
+                </Text>
               </Stack>
             </Stack>
 
@@ -307,11 +433,7 @@ export function IssueList({
 
               {/* Filter Dropdown */}
               <DropdownMenu>
-                <DropdownMenuTrigger
-                  variant="outline"
-                  size="default"
-                  tone="accent"
-                >
+                <DropdownMenuTrigger variant="outline" size="default" tone="accent">
                   <Icon icon={Filter} dataIcon="inline-start" />
                   {STATUS_LABELS[statusFilter]}
                 </DropdownMenuTrigger>
@@ -369,6 +491,10 @@ export function IssueList({
                   project={selectedProject}
                   projects={projects}
                   onCreated={onIssueCreated}
+                  parentIssueId={createChildRequest?.parentId}
+                  parentProject={createChildRequest?.project}
+                  defaultOpen={Boolean(createChildRequest)}
+                  onClosed={onCreateChildHandled}
                 />
               )}
             </Stack>
@@ -410,11 +536,7 @@ export function IssueList({
               ))}
             </Stack>
             {labelFilters.length > 0 && (
-              <Button
-                onClick={clearLabelFilters}
-                variant="inline"
-                size="xs"
-              >
+              <Button onClick={clearLabelFilters} variant="inline" size="xs">
                 <Icon icon={X} size="xs" dataIcon="inline-start" />
                 Clear
               </Button>
@@ -483,7 +605,14 @@ export function IssueList({
                               <Text as="div" variant="monoMuted" wrap="truncate" title={issue.id}>
                                 {issue.id}
                               </Text>
-                              <Text as="div" variant="kanbanTitle">{issue.title}</Text>
+                              <Text as="div" variant="kanbanTitle">
+                                {issue.title}
+                              </Text>
+                              {issue.issue_type === "epic" && (
+                                <Stack variant="kanbanProject">
+                                  <Pill variant="compact">Epic</Pill>
+                                </Stack>
+                              )}
                               {issue.project && (
                                 <Stack variant="kanbanProject">
                                   <Pill variant="compact">{issue.project}</Pill>
@@ -516,48 +645,73 @@ export function IssueList({
               <Panel variant="emptyIcon">
                 <Icon icon={List} size="xl" tone="muted" />
               </Panel>
-              <Text as="div" variant="body">No issues found</Text>
+              <Text as="div" variant="body">
+                No issues found
+              </Text>
               <Text as="div" variant="muted">
                 {searchQuery ? "Try a different search term" : "Create your first issue to get started"}
               </Text>
             </Stack>
-          ) : statusFilter === "all" ? (
+          ) : statusFilter === "all" || statusFilter === "epics" ? (
             <Stack>
-              <IssueSection
-                status="in_progress"
-                issues={inProgressIssues}
-                viewMode={viewMode}
-                focusedIssueId={focusedIssueId}
-                onSelectIssue={onSelectIssue}
-              />
-              <IssueSection
-                status="blocked"
-                issues={blockedIssues}
-                viewMode={viewMode}
-                focusedIssueId={focusedIssueId}
-                onSelectIssue={onSelectIssue}
-              />
-              <IssueSection
-                status="open"
-                issues={openIssues}
-                viewMode={viewMode}
-                focusedIssueId={focusedIssueId}
-                onSelectIssue={onSelectIssue}
-              />
-              <IssueSection
-                status="deferred"
-                issues={deferredIssues}
-                viewMode={viewMode}
-                focusedIssueId={focusedIssueId}
-                onSelectIssue={onSelectIssue}
-              />
-              <IssueSection
-                status="closed"
-                issues={closedIssues}
-                viewMode={viewMode}
-                focusedIssueId={focusedIssueId}
-                onSelectIssue={onSelectIssue}
-              />
+              {epicGroups.length > 0 && (
+                <Stack>
+                  <Panel variant="issueSectionHeader">
+                    <Text variant="sectionLabel">Epics</Text>
+                    <Text variant="monoMuted"> {epicGroups.length}</Text>
+                  </Panel>
+                  {epicGroups.map((group) => (
+                    <EpicGroup
+                      key={group.epic.id}
+                      epic={group.epic}
+                      childIssues={group.children}
+                      viewMode={viewMode}
+                      focusedIssueId={focusedIssueId}
+                      progress={epicProgressById.get(group.epic.id)}
+                      onSelectIssue={onSelectIssue}
+                    />
+                  ))}
+                </Stack>
+              )}
+              {statusFilter === "all" && (
+                <>
+                  <IssueSection
+                    status="in_progress"
+                    issues={inProgressIssues}
+                    viewMode={viewMode}
+                    focusedIssueId={focusedIssueId}
+                    onSelectIssue={onSelectIssue}
+                  />
+                  <IssueSection
+                    status="blocked"
+                    issues={blockedIssues}
+                    viewMode={viewMode}
+                    focusedIssueId={focusedIssueId}
+                    onSelectIssue={onSelectIssue}
+                  />
+                  <IssueSection
+                    status="open"
+                    issues={openIssues}
+                    viewMode={viewMode}
+                    focusedIssueId={focusedIssueId}
+                    onSelectIssue={onSelectIssue}
+                  />
+                  <IssueSection
+                    status="deferred"
+                    issues={deferredIssues}
+                    viewMode={viewMode}
+                    focusedIssueId={focusedIssueId}
+                    onSelectIssue={onSelectIssue}
+                  />
+                  <IssueSection
+                    status="closed"
+                    issues={closedIssues}
+                    viewMode={viewMode}
+                    focusedIssueId={focusedIssueId}
+                    onSelectIssue={onSelectIssue}
+                  />
+                </>
+              )}
             </Stack>
           ) : (
             <Stack>
@@ -568,6 +722,7 @@ export function IssueList({
                   viewMode={viewMode}
                   onClick={() => onSelectIssue(issue)}
                   isFocused={focusedIssueId === issue.id}
+                  epicProgress={epicProgressById.get(issue.id)}
                 />
               ))}
             </Stack>

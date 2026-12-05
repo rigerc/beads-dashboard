@@ -13,7 +13,7 @@ const meta: Meta<typeof CreateIssueDialog> = {
 export default meta;
 type Story = StoryObj<typeof CreateIssueDialog>;
 
-const Default: Story = {
+export const Default: Story = {
   args: {
     project: null,
     projects: dashboardStoryFixtures.projects.map((project) => ({ name: project.name })),
@@ -34,8 +34,14 @@ const Default: Story = {
 
       const comboboxes = documentBody.getAllByRole("combobox");
       await userEvent.selectOptions(comboboxes[0], "alpha");
-      await userEvent.type(documentBody.getByPlaceholderText("What needs to be done?"), "Add Storybook regression coverage");
-      await userEvent.type(documentBody.getByPlaceholderText("Add more details..."), "Exercise the create issue flow through play tests.");
+      await userEvent.type(
+        documentBody.getByPlaceholderText("What needs to be done?"),
+        "Add Storybook regression coverage",
+      );
+      await userEvent.type(
+        documentBody.getByPlaceholderText("Add more details..."),
+        "Exercise the create issue flow through play tests.",
+      );
       await userEvent.selectOptions(comboboxes[1], "1");
       await userEvent.selectOptions(comboboxes[2], "feature");
       await userEvent.click(documentBody.getByRole("button", { name: "Create Issue" }));
@@ -51,4 +57,22 @@ const Default: Story = {
   },
 };
 
-export { Default as CreateIssueDialog };
+export const CreateChild: Story = {
+  args: {
+    project: null,
+    projects: dashboardStoryFixtures.projects.map((project) => ({ name: project.name })),
+    onCreated: fn(),
+    parentIssueId: "GAMMA-301",
+    parentProject: "gamma",
+    defaultOpen: true,
+  },
+  play: async ({ canvasElement }) => {
+    const documentBody = within(canvasElement.ownerDocument.body);
+
+    const dialog = await documentBody.findByRole("dialog", { name: "Create Child Issue" });
+    await waitFor(() => {
+      expect(dialog).toBeVisible();
+    });
+    await expect(await documentBody.findByDisplayValue("GAMMA-301")).toHaveValue("GAMMA-301");
+  },
+};

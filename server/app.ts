@@ -391,7 +391,7 @@ app.post("/api/projects/:name/issues", async (req, res) => {
       res.status(404).json({ ok: false, error: "Project not found" });
       return;
     }
-    const { id, title, description, priority, issue_type, assignee } = req.body;
+    const { id, title, description, priority, issue_type, assignee, parent } = req.body;
 
     if (!id || !title) {
       res.status(400).json({ ok: false, error: "id and title are required" });
@@ -405,6 +405,7 @@ app.post("/api/projects/:name/issues", async (req, res) => {
       priority,
       issue_type,
       assignee,
+      parent,
     });
 
     if (success) {

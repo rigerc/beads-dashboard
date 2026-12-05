@@ -1,4 +1,4 @@
-import type { CommentId, IComment, IDependency, IIssue } from "./db";
+import type { CommentId, IComment, IDependency, IEpicChild, IIssue } from "./db";
 
 const BEADS_CLI_TIMEOUT_MS = 10_000;
 
@@ -144,6 +144,21 @@ function normalizeDependencyType(type: string | undefined): IDependency["type"] 
   return "related";
 }
 
+function isParentChildDependency(value: unknown): boolean {
+  return isJsonObject(value) && getStringProperty(value, "dependency_type") === "parent-child";
+}
+
+function toEpicChild(dependency: IDependency): IEpicChild {
+  return {
+    id: dependency.issue_id,
+    title: dependency.title || dependency.issue_id,
+    status: normalizeIssueStatus(dependency.status),
+    priority: dependency.priority ?? 2,
+    issue_type: dependency.issue_type || "task",
+    closed_at: dependency.closed_at ?? null,
+  };
+}
+
 function normalizeBdDependency(issueId: string, value: unknown): IDependency[] {
   if (!isJsonObject(value)) {
     return [];
@@ -175,6 +190,16 @@ function normalizeBdDependency(issueId: string, value: unknown): IDependency[] {
   const priority = getNumberProperty(value, "priority");
   if (priority !== undefined) {
     dependency.priority = priority;
+  }
+
+  const issueType = getStringProperty(value, "issue_type");
+  if (issueType) {
+    dependency.issue_type = issueType;
+  }
+
+  const closedAt = getNullableStringProperty(value, "closed_at");
+  if (closedAt !== undefined) {
+    dependency.closed_at = closedAt;
   }
 
   return [dependency];
@@ -211,6 +236,16 @@ function normalizeBdRef(issueId: string, value: unknown): IDependency[] {
   const priority = getNumberProperty(value, "priority");
   if (priority !== undefined) {
     dependency.priority = priority;
+  }
+
+  const issueType = getStringProperty(value, "issue_type");
+  if (issueType) {
+    dependency.issue_type = issueType;
+  }
+
+  const closedAt = getNullableStringProperty(value, "closed_at");
+  if (closedAt !== undefined) {
+    dependency.closed_at = closedAt;
   }
 
   return [dependency];
@@ -304,6 +339,11 @@ function normalizeBdIssue(value: unknown, includeRelated: boolean): IIssue {
     issue.external_ref = externalRef;
   }
 
+  const parent = getNullableStringProperty(value, "parent");
+  if (parent) {
+    issue.parent = parent;
+  }
+
   const pinned = getNumberProperty(value, "pinned");
   if (pinned !== undefined) {
     issue.pinned = pinned;
@@ -321,8 +361,26 @@ function normalizeBdIssue(value: unknown, includeRelated: boolean): IIssue {
   }
 
   if (includeRelated) {
-    const blockedByCount = getNumberProperty(value, "dependency_count") ?? 0;
-    issue.dependencies = getArrayProperty(value, "dependencies").flatMap((dependency) => normalizeBdDependency(id, dependency));
+    const dependencies = getArrayProperty(value, "dependencies");
+    const parentChildDependencies = dependencies.filter(isParentChildDependency);
+    if (!issue.parent) {
+      const parentId = parentChildDependencies
+        .map((dependency) => (isJsonObject(dependency) ? getStringProperty(dependency, "id") : undefined))
+        .find((dependencyId) => dependencyId !== undefined);
+      if (parentId) {
+        issue.parent = parentId;
+      }
+    }
+
+    // `bd show` counts parent-child edges in dependency_count; `bd list` and `bd ready` do not.
+    const blockedByCount = Math.max(
+      (getNumberProperty(value, "dependency_count") ?? 0) - parentChildDependencies.length,
+      0,
+    );
+    issue.dependencies = dependencies
+      .filter((dependency) => !isParentChildDependency(dependency))
+      .flatMap((dependency) => normalizeBdDependency(id, dependency));
+    issue.children = [];
     issue.blockedBy = [];
     issue.events = [];
     issue.comments = getArrayProperty(value, "comments").flatMap(normalizeBdComment);
@@ -470,13 +528,19 @@ export async function getIssueFromBeadsCli(
 
   const refsResult = await runner(["show", issueId, "--json", "--long", "--refs"], projectPath);
   if (refsResult.exitCode !== 0) {
-    throw new Error(`bd show --refs failed for ${issueId} in ${projectPath}: ${refsResult.stderr || `exit ${refsResult.exitCode}`}`);
+    throw new Error(
+      `bd show --refs failed for ${issueId} in ${projectPath}: ${refsResult.stderr || `exit ${refsResult.exitCode}`}`,
+    );
   }
-  issue.blockedBy = parseBdRefsResponse(refsResult.stdout, issueId);
+  const refs = parseBdRefsResponse(refsResult.stdout, issueId);
+  issue.blockedBy = refs.filter((dependency) => dependency.type !== "parent-child");
+  issue.children = refs.filter((dependency) => dependency.type === "parent-child").map(toEpicChild);
 
   const historyResult = await runner(["history", issueId, "--json"], projectPath);
   if (historyResult.exitCode !== 0) {
-    throw new Error(`bd history failed for ${issueId} in ${projectPath}: ${historyResult.stderr || `exit ${historyResult.exitCode}`}`);
+    throw new Error(
+      `bd history failed for ${issueId} in ${projectPath}: ${historyResult.stderr || `exit ${historyResult.exitCode}`}`,
+    );
   }
   issue.events = parseBdHistoryResponse(historyResult.stdout, issueId);
 

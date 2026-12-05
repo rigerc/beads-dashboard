@@ -59,7 +59,10 @@ function commandKey(cwd: string, args: string[]): string {
   return `${cwd} :: ${args.join(" ")}`;
 }
 
-function createRunner(outputs: Map<string, BeadsCliExecutionResult>, recordedCommands: IRecordedCommand[]): BeadsCliRunner {
+function createRunner(
+  outputs: Map<string, BeadsCliExecutionResult>,
+  recordedCommands: IRecordedCommand[],
+): BeadsCliRunner {
   return async (args, cwd) => {
     recordedCommands.push({ cwd, args });
     const output = outputs.get(commandKey(cwd, args));
@@ -107,8 +110,14 @@ describe("bd CLI project source", () => {
     const recordedCommands: IRecordedCommand[] = [];
     const outputs = new Map([
       [commandKey(rootPath, ["where", "--json"]), failure()],
-      [commandKey(alphaPath, ["where", "--json"]), success(JSON.stringify({ schema_version: 1, path: `${alphaPath}/.beads` }))],
-      [commandKey(betaPath, ["where", "--json"]), success(JSON.stringify({ schema_version: 1, path: `${betaPath}/.beads` }))],
+      [
+        commandKey(alphaPath, ["where", "--json"]),
+        success(JSON.stringify({ schema_version: 1, path: `${alphaPath}/.beads` })),
+      ],
+      [
+        commandKey(betaPath, ["where", "--json"]),
+        success(JSON.stringify({ schema_version: 1, path: `${betaPath}/.beads` })),
+      ],
       [commandKey(missingPath, ["where", "--json"]), failure()],
     ]);
     setBeadsCliRunnerForTests(createRunner(outputs, recordedCommands));
@@ -145,6 +154,7 @@ describe("bd CLI project source", () => {
         closed_at: null,
         labels: ["Kind/Feature"],
         dependency_count: 2,
+        parent: "bd-parent",
       },
       {
         id: "bd-1",
@@ -162,6 +172,19 @@ describe("bd CLI project source", () => {
         metadata: { pinned: "true" },
       },
     ]);
+    const epicRow = {
+      id: "bd-epic",
+      title: "Container epic",
+      description: "Not actionable on its own",
+      status: "open",
+      priority: 1,
+      issue_type: "epic",
+      assignee: null,
+      created_at: "2026-04-28T08:00:00Z",
+      updated_at: "2026-04-28T11:00:00Z",
+      closed_at: null,
+      dependency_count: 0,
+    };
     const statusOutput = JSON.stringify({
       schema_version: 1,
       summary: {
@@ -182,8 +205,11 @@ describe("bd CLI project source", () => {
         commandKey(projectPath, ["list", "--json", "--all", "--no-pager", "--sort", "updated", "--limit", "1"]),
         success(JSON.stringify([JSON.parse(listOutput)[1]])),
       ],
-      [commandKey(projectPath, ["ready", "--json", "--limit", "0"]), success(JSON.stringify([JSON.parse(listOutput)[1]]))],
-      [commandKey(projectPath, ["blocked", "--json"]), success(JSON.stringify([JSON.parse(listOutput)[0]]))],
+      [
+        commandKey(projectPath, ["ready", "--json", "--limit", "0"]),
+        success(JSON.stringify([JSON.parse(listOutput)[1], epicRow])),
+      ],
+      [commandKey(projectPath, ["blocked", "--json"]), success(JSON.stringify([JSON.parse(listOutput)[0], epicRow]))],
     ]);
     setBeadsCliRunnerForTests(createRunner(outputs, recordedCommands));
 
@@ -198,6 +224,10 @@ describe("bd CLI project source", () => {
     expect(issues.map((issue) => ({ id: issue.id, pinned: issue.pinned }))).toEqual([
       { id: "bd-1", pinned: 1 },
       { id: "bd-2", pinned: undefined },
+    ]);
+    expect(issues.map((issue) => ({ id: issue.id, parent: issue.parent }))).toEqual([
+      { id: "bd-1", parent: undefined },
+      { id: "bd-2", parent: "bd-parent" },
     ]);
     expect(projects).toEqual([
       { name: "example", path: projectPath, issueCount: 2, lastUpdatedAt: JSON.parse(listOutput)[1].updated_at },
@@ -219,9 +249,7 @@ describe("bd CLI project source", () => {
       { label: "Priority/High", count: 1 },
     ]);
     expect(readyIssues.map((issue) => issue.id)).toEqual(["bd-1"]);
-    expect(blockedIssues).toEqual([
-      expect.objectContaining({ id: "bd-2", blocked_by_count: 2 }),
-    ]);
+    expect(blockedIssues).toEqual([expect.objectContaining({ id: "bd-2", blocked_by_count: 2 })]);
   });
 
   it("writes issue changes through bd create and update commands", async () => {
@@ -244,13 +272,24 @@ describe("bd CLI project source", () => {
           "task",
           "--assignee",
           "alex",
+          "--parent",
+          "bd-parent",
         ]),
         success(JSON.stringify([{ id: "bd-3" }])),
       ],
-      [commandKey(projectPath, ["update", "bd-3", "--status", "in_progress", "--json"]), success(JSON.stringify([{ id: "bd-3" }]))],
+      [
+        commandKey(projectPath, ["update", "bd-3", "--status", "in_progress", "--json"]),
+        success(JSON.stringify([{ id: "bd-3" }])),
+      ],
       [commandKey(projectPath, ["update", "bd-3", "--add-label", "Kind/Task", "--json"]), failure()],
-      [commandKey(projectPath, ["show", "bd-3", "--json", "--long"]), success(JSON.stringify([{ id: "bd-3", title: "New work", metadata: { pinned: "true" } }]))],
-      [commandKey(projectPath, ["update", "bd-3", "--set-metadata", "pinned=false", "--json"]), success(JSON.stringify([{ id: "bd-3" }]))],
+      [
+        commandKey(projectPath, ["show", "bd-3", "--json", "--long"]),
+        success(JSON.stringify([{ id: "bd-3", title: "New work", metadata: { pinned: "true" } }])),
+      ],
+      [
+        commandKey(projectPath, ["update", "bd-3", "--set-metadata", "pinned=false", "--json"]),
+        success(JSON.stringify([{ id: "bd-3" }])),
+      ],
     ]);
     setBeadsCliRunnerForTests(createRunner(outputs, recordedCommands));
 
@@ -261,6 +300,7 @@ describe("bd CLI project source", () => {
       priority: 1,
       issue_type: "task",
       assignee: "alex",
+      parent: "bd-parent",
     });
     const updated = await updateIssueStatus(projectPath, "bd-3", "in_progress");
     const labelAdded = await addIssueLabel(projectPath, "bd-3", "Kind/Task");
@@ -288,6 +328,8 @@ describe("bd CLI project source", () => {
           "task",
           "--assignee",
           "alex",
+          "--parent",
+          "bd-parent",
         ],
       },
       { cwd: projectPath, args: ["update", "bd-3", "--status", "in_progress", "--json"] },
@@ -405,7 +447,10 @@ describe("configured project scan cache", () => {
     setProjectCacheTtlsForTests({ projectScanMs: 1_000 });
     const recordedCommands: IRecordedCommand[] = [];
     const outputs = new Map([
-      [commandKey(projectPath, ["where", "--json"]), success(JSON.stringify({ schema_version: 1, path: `${projectPath}/.beads` }))],
+      [
+        commandKey(projectPath, ["where", "--json"]),
+        success(JSON.stringify({ schema_version: 1, path: `${projectPath}/.beads` })),
+      ],
     ]);
     setBeadsCliRunnerForTests(createRunner(outputs, recordedCommands));
 

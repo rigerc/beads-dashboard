@@ -1,5 +1,6 @@
 import { Circle, Clock, CheckCircle2, Ban, PauseCircle, UserRound } from "lucide-react";
-import type { ISsue, ViewMode, IssueStatus } from "../types";
+import type { JSX } from "react";
+import type { IEpicProgress, ISsue, ViewMode, IssueStatus } from "../types";
 import { formatIssueAssignee } from "@/lib/formatIssueAssignee";
 import { Icon, Pill, PriorityBar, Stack, Text } from "@/components/ui/appPrimitives";
 import { Badge } from "@/components/ui/Badge";
@@ -10,6 +11,7 @@ interface ISsueRowProps {
   viewMode: ViewMode;
   onClick: () => void;
   isFocused?: boolean;
+  epicProgress?: IEpicProgress;
 }
 
 const STATUS_ICONS: Record<IssueStatus, typeof Circle> = {
@@ -60,9 +62,39 @@ function truncateDescription(text: string, maxLength: number = 120): string {
   return cleaned.slice(0, maxLength).trim() + "...";
 }
 
-export function IssueRow({ issue, viewMode, onClick, isFocused = false }: ISsueRowProps) {
+interface IEpicProgressIndicatorProps {
+  progress: IEpicProgress;
+}
+
+function EpicProgressIndicator({ progress }: IEpicProgressIndicatorProps): JSX.Element {
+  const closedPercent = progress.total === 0 ? 0 : Math.round((progress.closed / progress.total) * 100);
+
+  return (
+    <span
+      className="inline-flex items-center gap-1.5"
+      title={`${progress.closed} of ${progress.total} child issues closed`}
+    >
+      <span className="h-1 w-12 overflow-hidden rounded-full bg-surface">
+        <span
+          className="block h-full rounded-full bg-[var(--color-status-closed)]"
+          style={{ width: `${closedPercent}%` }}
+        />
+      </span>
+      <span className="font-mono text-[10px] text-muted">
+        {progress.closed}/{progress.total}
+      </span>
+    </span>
+  );
+}
+
+function EpicMarker(): JSX.Element {
+  return <Badge state="secondary">Epic</Badge>;
+}
+
+export function IssueRow({ issue, viewMode, onClick, isFocused = false, epicProgress }: ISsueRowProps) {
   const StatusIcon = STATUS_ICONS[issue.status];
   const assigneeLabel = formatIssueAssignee(issue.assignee);
+  const isEpic = issue.issue_type === "epic";
 
   if (viewMode === "compact") {
     return (
@@ -81,7 +113,12 @@ export function IssueRow({ issue, viewMode, onClick, isFocused = false }: ISsueR
         </Text>
 
         {/* Title */}
-        <Text variant="issueRowTitle" wrap="truncate">{issue.title}</Text>
+        <Text variant="issueRowTitle" wrap="truncate">
+          {issue.title}
+        </Text>
+
+        {isEpic && <EpicMarker />}
+        {isEpic && epicProgress && <EpicProgressIndicator progress={epicProgress} />}
 
         {/* Assignee (hidden on phones) */}
         <Stack variant="issueRowAssigneeCompact">
@@ -122,11 +159,13 @@ export function IssueRow({ issue, viewMode, onClick, isFocused = false }: ISsueR
             {issue.id}
           </Text>
           <Badge state={STATUS_BADGE_STATES[issue.status]}>{STATUS_LABELS[issue.status]}</Badge>
-          {issue.project && (
-            <Pill>{issue.project}</Pill>
-          )}
+          {isEpic && <EpicMarker />}
+          {isEpic && epicProgress && <EpicProgressIndicator progress={epicProgress} />}
+          {issue.project && <Pill>{issue.project}</Pill>}
         </Stack>
-        <Text as="div" variant="issueRowTitleWrapped">{issue.title}</Text>
+        <Text as="div" variant="issueRowTitleWrapped">
+          {issue.title}
+        </Text>
         {issue.description && (
           <Text as="div" variant="issueRowDescription" wrap="truncate">
             {truncateDescription(issue.description)}
