@@ -16,6 +16,8 @@ interface IProjectSidebarProps {
   onRefresh: () => void;
   onProjectsChanged: () => Promise<void>;
   isLoading?: boolean;
+  /** "sidebar": resizable column (md and up). "sheet": plain content for the mobile navigation sheet. */
+  layout?: "sidebar" | "sheet";
 }
 
 const MIN_WIDTH = 200;
@@ -35,6 +37,7 @@ export function ProjectSidebar({
   onRefresh,
   onProjectsChanged,
   isLoading,
+  layout = "sidebar",
 }: IProjectSidebarProps) {
   const totalIssues = projects.reduce((sum, p) => sum + (p.issueCount || 0), 0);
   const [width, setWidth] = useState(DEFAULT_WIDTH);
@@ -102,10 +105,10 @@ export function ProjectSidebar({
     };
   }, [isResizing, updateWidth]);
 
-  return (
-    <SidebarShell id={SIDEBAR_ID} width={width} testId="ProjectSidebar">
+  const content = (
+    <>
       {/* Header */}
-      <Stack variant="sidebarHeader">
+      <Stack variant={layout === "sheet" ? "sidebarHeaderSheet" : "sidebarHeader"}>
         <Stack variant="sidebarHeaderRow">
           <Stack variant="sidebarBrand">
             <SidebarIconTile icon={Layers} />
@@ -154,7 +157,7 @@ export function ProjectSidebar({
       </Stack>
 
       {/* Project List */}
-      <ScrollArea layout="fill" paddingX="sidebar">
+      <ScrollArea layout="fill" paddingX="sidebar" axis="vertical">
         <Stack variant="sidebarProjectList">
           {projects.map((project) => (
             <Button
@@ -188,6 +191,20 @@ export function ProjectSidebar({
       <Stack variant="sidebarFooter">
         <Text as="div" variant="monoMuted" align="center">{projects.length} projects</Text>
       </Stack>
+    </>
+  );
+
+  if (layout === "sheet") {
+    return (
+      <Stack variant="sidebarSheet" testId="ProjectSidebar">
+        {content}
+      </Stack>
+    );
+  }
+
+  return (
+    <SidebarShell id={SIDEBAR_ID} width={width} testId="ProjectSidebar">
+      {content}
 
       {/* Resize Handle */}
       <SidebarResizeHandle

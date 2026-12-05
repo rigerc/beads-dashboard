@@ -15,3 +15,21 @@ export function getAllowedCorsOrigins(environment: ICorsEnvironment): Set<string
       .filter(Boolean),
   );
 }
+
+/**
+ * True when `origin` names the server that received the request, i.e. the packaged dashboard calling its own
+ * API or loading its own module scripts and stylesheets (browsers send `Origin` for those too). Such requests
+ * must not depend on the allowlist, or the UI breaks whenever it is opened through any address other than the
+ * dev-server defaults, such as a LAN IP or hostname.
+ */
+export function isSameOrigin(origin: string, host: string | undefined): boolean {
+  if (!host) {
+    return false;
+  }
+
+  try {
+    return new URL(origin).host === host.toLowerCase();
+  } catch {
+    return false;
+  }
+}

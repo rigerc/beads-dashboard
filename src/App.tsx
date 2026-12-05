@@ -15,6 +15,7 @@ import {
 import { ProjectSidebar } from "./components/ProjectSidebar";
 import { IssueList } from "./components/IssueList";
 import { IssueDetail } from "./components/IssueDetail";
+import { Sheet, SheetContent } from "./components/ui/Sheet";
 import "./index.css";
 
 type EditableField = "title" | "description" | "notes";
@@ -31,6 +32,7 @@ export function App(): JSX.Element {
   const [issueGitDiff, setIssueGitDiff] = useState<IssueGitDiff | null>(null);
   const [isLoadingIssueGitDiff, setIsLoadingIssueGitDiff] = useState(false);
   const [issueGitDiffError, setIssueGitDiffError] = useState<string | null>(null);
+  const [isNavigationOpen, setIsNavigationOpen] = useState(false);
 
   // Load projects
   const loadProjects = useCallback(async (): Promise<IProject[]> => {
@@ -83,6 +85,15 @@ export function App(): JSX.Element {
     setIsLoadingIssues(true);
     setSelectedProject(project);
   }, []);
+
+  // Picking a project in the mobile navigation sheet also closes it.
+  const handleSelectProjectFromSheet = useCallback(
+    (project: string | null): void => {
+      handleSelectProject(project);
+      setIsNavigationOpen(false);
+    },
+    [handleSelectProject],
+  );
 
   // Initial load
   useEffect(() => {
@@ -468,7 +479,7 @@ export function App(): JSX.Element {
   ]);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-void" data-testid="App">
+    <div className="flex h-dvh overflow-hidden bg-void" data-testid="App">
       <ProjectSidebar
         projects={projects}
         selectedProject={selectedProject}
@@ -477,12 +488,27 @@ export function App(): JSX.Element {
         onProjectsChanged={handleProjectsChanged}
         isLoading={isLoadingProjects}
       />
+      {/* Below the md breakpoint the sidebar is hidden; projects open in this sheet instead. */}
+      <Sheet open={isNavigationOpen} onOpenChange={setIsNavigationOpen}>
+        <SheetContent side="left" surface="deep" aria-label="Projects">
+          <ProjectSidebar
+            layout="sheet"
+            projects={projects}
+            selectedProject={selectedProject}
+            onSelectProject={handleSelectProjectFromSheet}
+            onRefresh={loadProjects}
+            onProjectsChanged={handleProjectsChanged}
+            isLoading={isLoadingProjects}
+          />
+        </SheetContent>
+      </Sheet>
       <IssueList
         issues={issues}
         selectedProject={selectedProject}
         onSelectIssue={handleSelectIssue}
         onMoveIssue={handleMoveIssue}
         isLoading={isLoadingIssues}
+        onOpenNavigation={() => setIsNavigationOpen(true)}
         focusedIndex={focusedIssueIndex}
         projects={projects}
         onIssueCreated={() => {

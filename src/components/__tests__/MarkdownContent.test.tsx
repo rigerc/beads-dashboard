@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MarkdownContent } from "../MarkdownContent";
 
 const markdownContentClassNameHtml: string = [
-  "text-sm leading-relaxed text-secondary",
+  "text-sm leading-relaxed text-secondary [overflow-wrap:anywhere]",
   "[&amp;&gt;*+*]:mt-3",
   "[&amp;_h1]:text-base [&amp;_h2]:text-[0.9375rem] [&amp;_h3]:text-sm [&amp;_h4]:text-sm [&amp;_h5]:text-sm [&amp;_h6]:text-sm",
   "[&amp;_h1]:font-semibold [&amp;_h2]:font-semibold [&amp;_h3]:font-semibold [&amp;_h4]:font-semibold [&amp;_h5]:font-semibold [&amp;_h6]:font-semibold",

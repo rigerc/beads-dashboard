@@ -1,3 +1,4 @@
+import type * as React from "react";
 import { ScrollArea as ScrollAreaPrimitive } from "@base-ui/react/scroll-area";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
@@ -31,10 +32,25 @@ const scrollAreaVariants = cva("relative", {
   },
 });
 
-type ScrollAreaProps = Omit<ScrollAreaPrimitive.Root.Props, "className" | "style"> &
-  VariantProps<typeof scrollAreaVariants>;
+// base-ui sizes the content to `fit-content` so it can scroll sideways. Vertical-only lists override that so
+// long single-line text truncates at the viewport edge instead of widening every row past it (phones).
+const verticalContentStyle: React.CSSProperties = { minWidth: 0 };
 
-export function ScrollArea({ children, layout, overflow, paddingX, demo, ...props }: ScrollAreaProps): React.JSX.Element {
+type ScrollAreaProps = Omit<ScrollAreaPrimitive.Root.Props, "className" | "style"> &
+  VariantProps<typeof scrollAreaVariants> & {
+    /** "vertical" keeps the content as wide as the viewport (no sideways scrolling). */
+    axis?: "both" | "vertical";
+  };
+
+export function ScrollArea({
+  children,
+  layout,
+  overflow,
+  paddingX,
+  demo,
+  axis = "both",
+  ...props
+}: ScrollAreaProps): React.JSX.Element {
   return (
     <ScrollAreaPrimitive.Root
       data-testid="ScrollArea"
@@ -46,7 +62,9 @@ export function ScrollArea({ children, layout, overflow, paddingX, demo, ...prop
         data-slot="scroll-area-viewport"
         className="focus-visible:ring-ring/50 size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:outline-1"
       >
-        <ScrollAreaPrimitive.Content>{children}</ScrollAreaPrimitive.Content>
+        <ScrollAreaPrimitive.Content style={axis === "vertical" ? verticalContentStyle : undefined}>
+          {children}
+        </ScrollAreaPrimitive.Content>
       </ScrollAreaPrimitive.Viewport>
       <ScrollBar />
       <ScrollAreaPrimitive.Corner />

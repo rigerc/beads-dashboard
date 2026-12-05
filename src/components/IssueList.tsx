@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Ban,
   PauseCircle,
+  Menu,
   Tag,
   X,
 } from "lucide-react";
@@ -175,6 +176,8 @@ interface ISsueListProps {
   focusedIndex?: number;
   projects?: IProject[];
   onIssueCreated?: () => void;
+  /** Opens the project navigation sheet; its button only shows below the md breakpoint. */
+  onOpenNavigation?: () => void;
 }
 
 export function IssueList({
@@ -186,6 +189,7 @@ export function IssueList({
   focusedIndex = -1,
   projects = [],
   onIssueCreated,
+  onOpenNavigation,
 }: ISsueListProps): JSX.Element {
   const [viewMode, setViewMode] = useState<ViewMode>("comfortable");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -277,13 +281,22 @@ export function IssueList({
         <Stack variant="issueListHeaderContent">
           <Stack variant="rowWide">
             {/* Title */}
-            <Stack>
-              <Text as="h1" variant="title">{selectedProject || "All Projects"}</Text>
-              <Text as="p" variant="monoMuted">{filteredIssues.length} issues</Text>
+            <Stack variant="issueListTitle">
+              {onOpenNavigation && (
+                <Stack variant="mobileOnly">
+                  <Button onClick={onOpenNavigation} variant="toolbar" size="toolbar" aria-label="Open projects">
+                    <Icon icon={Menu} tone="secondary" />
+                  </Button>
+                </Stack>
+              )}
+              <Stack variant="navTextBlock">
+                <Text as="h1" variant="title" wrap="truncate">{selectedProject || "All Projects"}</Text>
+                <Text as="p" variant="monoMuted">{filteredIssues.length} issues</Text>
+              </Stack>
             </Stack>
 
-            {/* Actions */}
-            <Stack variant="row">
+            {/* Actions (wrap below the title on phones, search on its own line) */}
+            <Stack variant="issueListActions">
               {/* Search */}
               <SearchInput
                 value={searchQuery}
@@ -493,7 +506,7 @@ export function IssueList({
           </Stack>
         </Stack>
       ) : (
-        <ScrollArea layout="fill">
+        <ScrollArea layout="fill" axis="vertical">
           {isLoading ? (
             <Stack variant="loadingState">
               <Text variant="muted">Loading issues...</Text>

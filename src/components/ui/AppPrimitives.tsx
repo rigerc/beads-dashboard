@@ -112,8 +112,9 @@ const textVariants = cva("", {
       brand: "text-sm font-semibold",
       navTitle: "text-sm text-primary",
       navTitleStrong: "text-sm font-medium text-primary",
-      issueRowId: "max-w-32 shrink-0 font-mono text-xs text-muted",
+      issueRowId: "max-w-24 shrink-0 font-mono text-xs text-muted sm:max-w-32",
       issueRowTitle: "flex-1 text-sm text-primary",
+      issueRowTitleWrapped: "line-clamp-2 text-sm whitespace-normal break-words text-primary",
       issueRowDescription: "mt-1 text-xs leading-relaxed text-secondary",
       issueRowTime: "w-12 shrink-0 text-right font-mono text-xs text-muted",
       issueType: "text-[10px] font-mono text-muted uppercase",
@@ -208,7 +209,7 @@ const stackVariants = cva("", {
       field: "flex flex-col gap-1.5",
       fieldGrid: "grid grid-cols-2 gap-4",
       row: "flex items-center gap-2",
-      rowWide: "flex items-center justify-between gap-4",
+      rowWide: "flex flex-wrap items-center justify-between gap-x-4 gap-y-2",
       actions: "flex justify-end gap-2 pt-2",
       section: "flex flex-col gap-2",
       spaciousSection: "flex flex-col gap-3",
@@ -216,7 +217,7 @@ const stackVariants = cva("", {
       cardList: "flex flex-col gap-3",
       wrap: "flex flex-wrap items-center gap-2",
       centered: "flex items-center justify-center",
-      page: "flex h-screen flex-1 flex-col overflow-hidden bg-void",
+      page: "flex h-dvh min-w-0 flex-1 flex-col overflow-hidden bg-void",
       settingsRow: "flex items-start gap-2",
       settingsDetails: "flex flex-col gap-1 text-xs text-muted",
       settingsActions: "flex gap-2",
@@ -228,6 +229,9 @@ const stackVariants = cva("", {
       statCallout: "flex items-center gap-2",
       panelHeader: "flex items-center justify-between gap-3",
       sidebarHeader: "border-b border-border p-4",
+      // Leaves room for the sheet's close button in the top-right corner.
+      sidebarHeaderSheet: "border-b border-border p-4 pr-12",
+      sidebarSheet: "flex h-full min-h-0 flex-col overflow-hidden",
       sidebarHeaderRow: "flex items-center justify-between",
       sidebarBrand: "flex items-center gap-2",
       sidebarActions: "flex items-center gap-1",
@@ -244,13 +248,20 @@ const stackVariants = cva("", {
       issueRowContent: "min-w-0 flex-1",
       issueRowMeta: "flex shrink-0 flex-col items-end gap-1",
       inlineChip: "inline-flex shrink-0 items-center gap-1 rounded bg-surface px-2 py-0.5 text-xs text-muted",
+      // Compact-row extras that crowd out the title on phones.
+      issueRowAssigneeCompact:
+        "hidden shrink-0 items-center gap-1 rounded bg-surface px-2 py-0.5 text-xs text-muted sm:inline-flex",
+      issueRowProjectCompact: "hidden shrink-0 sm:block",
       issueListHeader: "sticky top-0 z-10 border-b border-border bg-deep/50 backdrop-blur-sm",
       issueListHeaderContent: "px-4 py-3",
+      issueListTitle: "flex min-w-0 items-center gap-2",
+      issueListActions: "flex w-full flex-wrap items-center gap-2 md:w-auto md:flex-nowrap",
+      mobileOnly: "md:hidden",
       viewToggle: "box-border flex h-9 items-stretch gap-0.5 rounded-md bg-surface p-0.5",
       statusTabs: "flex gap-1 overflow-x-auto px-4",
       labelFilterBar: "flex items-center gap-2 overflow-x-auto border-t border-border/50 px-4 py-2",
-      labelFilterItems: "flex flex-wrap gap-1.5",
-      kanbanViewport: "min-h-0 flex-1 overflow-x-auto",
+      labelFilterItems: "flex gap-1.5 *:shrink-0 md:flex-wrap",
+      kanbanViewport: "min-h-0 flex-1 snap-x snap-mandatory scroll-px-4 overflow-x-auto md:snap-none",
       kanbanBoard: "flex h-full min-w-max gap-4 p-4",
       kanbanColumnHeader: "flex items-center gap-2 border-b border-border p-3",
       kanbanColumnContent: "flex flex-col gap-2 p-2",
@@ -496,17 +507,17 @@ function AppPrimitivesSearchInput({
   shortcutHint,
 }: IAppPrimitivesSearchInputProps): JSX.Element {
   return (
-    <div data-testid="AppPrimitivesSearchInput" className="relative">
+    <div data-testid="AppPrimitivesSearchInput" className="relative w-full md:w-auto">
       <AppPrimitivesIcon icon={Search} tone="muted" placement="search" />
       <input
         type="text"
         placeholder={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="h-9 w-64 rounded-lg border border-border bg-surface pr-3 pl-9 text-sm transition-all placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent/50 focus:outline-none"
+        className="h-9 w-full rounded-lg border border-border bg-surface pr-3 pl-9 text-sm transition-all placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent/50 focus:outline-none md:w-64"
       />
       {shortcutHint && (
-        <span className="absolute top-1/2 right-3 -translate-y-1/2 rounded-sm border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted">
+        <span className="absolute top-1/2 right-3 hidden -translate-y-1/2 rounded-sm md:block border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted">
           {shortcutHint}
         </span>
       )}
@@ -639,7 +650,7 @@ function AppPrimitivesSidebarShell({ id, width, children, testId }: IAppPrimitiv
   return (
     <aside
       id={id}
-      className="relative flex h-screen flex-col overflow-hidden border-r border-border bg-deep"
+      className="relative hidden h-dvh shrink-0 flex-col overflow-hidden border-r border-border bg-deep md:flex"
       style={{ width }}
       data-testid={testId ?? "AppPrimitivesSidebarShell"}
     >
@@ -737,7 +748,7 @@ function AppPrimitivesKanbanColumn({
     <div
       data-testid="AppPrimitivesKanbanColumn"
       className={cn(
-        "flex w-72 flex-col rounded-lg bg-surface/30 transition-all",
+        "flex w-72 shrink-0 snap-start flex-col rounded-lg bg-surface/30 transition-all",
         isDropTarget && "bg-accent/5 ring-2 ring-accent/50",
       )}
       onDragOver={onDragOver}

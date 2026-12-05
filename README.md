@@ -64,7 +64,7 @@ If `.projects.json` does not exist yet, the API falls back to automatic discover
 | `HOST`          | Interface for the API server and WebSocket server                                  | `0.0.0.0`                                                                                 |
 | `PORT`          | API server port                                                                    | `3001`                                                                                    |
 | `BEADS_ROOT`    | Optional root directory to scan for Beads projects when not using `.projects.json` | current working directory                                                                 |
-| `CORS_ORIGIN`   | Comma-separated allowed browser origins                                            | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173` |
+| `CORS_ORIGIN`   | Comma-separated extra browser origins (the server's own origin is always allowed)  | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173` |
 | `ALLOWED_HOSTS` | Comma-separated Vite dev-server host allowlist                                     | empty                                                                                     |
 
 Optional automatic-discovery example:
@@ -152,6 +152,10 @@ calling `localhost:3001` directly.
 
 If you access the dashboard through a hostname such as `http://devbox:5173`, add that name to `ALLOWED_HOSTS` in
 `.env` and restart the dev server. When running through Bun, `.env` is loaded automatically.
+
+The packaged dashboard (`npx beads-dashboard`) serves the UI and API from one origin, so it works from another device
+at `http://<host-ip>:3001` without `CORS_ORIGIN` changes. Below the `md` breakpoint the project sidebar moves into a
+menu sheet and the issue detail panel opens full width, so the dashboard is usable on phones.
 
 ## Scripts
 

@@ -444,7 +444,7 @@ export function IssueDetail({
         </Stack>
 
         {/* Content */}
-        <ScrollArea layout="fill" overflow="hidden">
+        <ScrollArea layout="fill" overflow="hidden" axis="vertical">
           <Stack variant="contentPadded">
             {/* Description */}
             {(issue.description || onUpdateField) && (

@@ -50,7 +50,8 @@ const sheetContentVariants = cva(
       },
       size: {
         default: "",
-        detail: "",
+        // Full width on phones; 750px (at most 75vw) from the sm breakpoint up.
+        detail: "w-full sm:w-[750px] sm:max-w-[75vw]",
       },
       surface: {
         default: "bg-background",
@@ -72,26 +73,18 @@ const sheetContentVariants = cva(
   },
 );
 
-const sheetDetailStyle: React.CSSProperties = {
-  maxWidth: "75vw",
-  width: "750px",
-};
-
 type SheetContentProps = Omit<SheetPrimitive.Popup.Props, "className" | "style"> &
   VariantProps<typeof sheetContentVariants> & {
   side?: "top" | "right" | "bottom" | "left";
 };
 
 export function SheetContent({ children, side = "right", size, surface, ...props }: SheetContentProps): React.JSX.Element {
-  const contentStyle: React.CSSProperties | undefined = size === "detail" ? sheetDetailStyle : undefined;
-
   return (
     <SheetPortal>
       <SheetOverlay />
       <SheetPrimitive.Popup
         data-slot="sheet-content"
         className={sheetContentVariants({ side, size, surface })}
-        style={contentStyle}
         {...props}
       >
         {children}

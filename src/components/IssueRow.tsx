@@ -83,15 +83,17 @@ export function IssueRow({ issue, viewMode, onClick, isFocused = false }: ISsueR
         {/* Title */}
         <Text variant="issueRowTitle" wrap="truncate">{issue.title}</Text>
 
-        {/* Assignee */}
-        <Stack variant="inlineChip">
+        {/* Assignee (hidden on phones) */}
+        <Stack variant="issueRowAssigneeCompact">
           <Icon icon={UserRound} size="xs" />
           <Text wrap="noWrap">{assigneeLabel}</Text>
         </Stack>
 
-        {/* Project Badge (if showing all) */}
+        {/* Project Badge (if showing all; hidden on phones) */}
         {issue.project && (
-          <Pill>{issue.project}</Pill>
+          <Stack variant="issueRowProjectCompact">
+            <Pill>{issue.project}</Pill>
+          </Stack>
         )}
 
         {/* Time */}
@@ -124,9 +126,11 @@ export function IssueRow({ issue, viewMode, onClick, isFocused = false }: ISsueR
             <Pill>{issue.project}</Pill>
           )}
         </Stack>
-        <Text as="div" variant="navTitle">{issue.title}</Text>
+        <Text as="div" variant="issueRowTitleWrapped">{issue.title}</Text>
         {issue.description && (
-          <Text as="div" variant="issueRowDescription">{truncateDescription(issue.description)}</Text>
+          <Text as="div" variant="issueRowDescription" wrap="truncate">
+            {truncateDescription(issue.description)}
+          </Text>
         )}
       </Stack>
 

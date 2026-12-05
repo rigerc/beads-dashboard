@@ -16,7 +16,7 @@ const meta: Meta<typeof ProjectSidebar> = {
 export default meta;
 type Story = StoryObj<typeof ProjectSidebar>;
 
-const Default: Story = {
+export const Default: Story = {
   args: {
     projects: dashboardStoryFixtures.projects,
     selectedProject: null,
@@ -65,4 +65,35 @@ const Default: Story = {
   },
 };
 
-export { Default as ProjectSidebar };
+// Content of the mobile navigation sheet: same projects and actions, no resizable column.
+export const SheetLayout: Story = {
+  args: {
+    layout: "sheet",
+    projects: dashboardStoryFixtures.projects,
+    selectedProject: null,
+    onSelectProject: fn(),
+    onRefresh: fn(),
+    onProjectsChanged: async () => {},
+  },
+  play: async ({ args, canvasElement, mount }) => {
+    const mockApi = createMockDashboardApi();
+    const restoreFetch = mockApi.install();
+
+    try {
+      await mount();
+      const canvas = within(canvasElement);
+
+      await waitFor(() => {
+        expect(canvas.queryByText("Loading stats...")).not.toBeInTheDocument();
+      });
+
+      await expect(canvas.getByTestId("ProjectSidebar")).toBeVisible();
+      await expect(canvas.queryByRole("separator", { name: /Resize sidebar/i })).not.toBeInTheDocument();
+
+      await userEvent.click(canvas.getByRole("button", { name: /beta/i }));
+      await expect(args.onSelectProject).toHaveBeenCalledWith("beta");
+    } finally {
+      restoreFetch();
+    }
+  },
+};

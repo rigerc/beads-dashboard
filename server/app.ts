@@ -41,7 +41,7 @@ import {
   removeProjectSetting,
   updateProjectSetting,
 } from "./projectSettings";
-import { getAllowedCorsOrigins } from "./corsOrigins";
+import { getAllowedCorsOrigins, isSameOrigin } from "./corsOrigins";
 import { getIssueFromBeadsCli } from "./getIssueFromBeadsCli";
 import { getIssueGitDiff } from "./gitDiff";
 
@@ -54,14 +54,13 @@ const DASHBOARD_STATIC_PATH = path.resolve(path.dirname(fileURLToPath(import.met
 const allowedOrigins = getAllowedCorsOrigins(process.env);
 
 app.use(
-  cors({
-    origin(origin, callback) {
-      if (!origin || allowedOrigins.has(origin)) {
-        callback(null, true);
-        return;
-      }
-      callback(new Error(`Origin not allowed by CORS: ${origin}`));
-    },
+  cors((req, callback) => {
+    const origin = req.headers.origin;
+    if (!origin || allowedOrigins.has(origin) || isSameOrigin(origin, req.headers.host)) {
+      callback(null, { origin: true });
+      return;
+    }
+    callback(new Error(`Origin not allowed by CORS: ${origin}`));
   }),
 );
 app.use(express.json());
@@ -730,7 +729,9 @@ if (existsSync(DASHBOARD_STATIC_PATH)) {
       return;
     }
 
-    res.sendFile(path.join(DASHBOARD_STATIC_PATH, "index.html"));
+    // Pass `root` so `send` checks dotfiles only in "index.html", not in DASHBOARD_STATIC_PATH: with an
+    // absolute path, an install under a hidden directory (e.g. ~/.local/share) makes every fallback 404.
+    res.sendFile("index.html", { root: DASHBOARD_STATIC_PATH });
   });
 }
 

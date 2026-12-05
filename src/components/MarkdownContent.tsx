@@ -7,7 +7,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const markdownContentBaseClassName = [
-  "text-sm leading-relaxed text-secondary",
+  "text-sm leading-relaxed text-secondary [overflow-wrap:anywhere]",
   "[&>*+*]:mt-3",
   "[&_h1]:text-base [&_h2]:text-[0.9375rem] [&_h3]:text-sm [&_h4]:text-sm [&_h5]:text-sm [&_h6]:text-sm",
   "[&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_h4]:font-semibold [&_h5]:font-semibold [&_h6]:font-semibold",
