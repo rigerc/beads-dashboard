@@ -101,7 +101,11 @@ export const SheetLayout: Story = {
 function projectOrder(canvasElement: HTMLElement): string[] {
   return within(canvasElement)
     .getAllByRole("button")
-    .map((button) => button.textContent ?? "")
+    // Leave out the project icon, whose letter tile would otherwise prefix the name.
+    .map((button) => {
+      const iconText = within(button).queryByTestId("ProjectIcon")?.textContent ?? "";
+      return (button.textContent ?? "").slice(iconText.length);
+    })
     .filter((text) => /^(alpha|beta|gamma)/.test(text))
     .map((text) => text.replace(/[0-9].*$/, "").replace(/open$/, "").trim());
 }

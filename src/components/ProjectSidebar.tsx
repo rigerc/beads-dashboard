@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo } from "react";
-import { FolderGit2, Layers, RefreshCw } from "lucide-react";
+import { Layers, RefreshCw } from "lucide-react";
 import type { IProject } from "../types";
 import { Icon, Pill, SidebarIconTile, SidebarResizeHandle, SidebarShell, Stack, Text } from "@/components/ui/appPrimitives";
 import { ScrollArea } from "@/components/ui/ScrollArea";
@@ -9,6 +9,8 @@ import { ThemeToggle } from "./ThemeToggle";
 import { StatsWidget } from "./StatsWidget";
 import { ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { ProjectSortMenu } from "./ProjectSortMenu";
+import { ProjectIcon } from "./ProjectIcon";
+import { getProjectIconUrl } from "@/lib/api";
 import { useProjectSortOrder } from "@/hooks/useProjectSortOrder";
 import { sortProjects } from "@/lib/sortProjects";
 
@@ -173,7 +175,7 @@ export function ProjectSidebar({
               size="nav"
               isActive={selectedProject === project.name}
             >
-              <SidebarIconTile icon={FolderGit2} tone="secondary" variant="project" />
+              <ProjectIcon name={project.name} iconUrl={getProjectIconUrl(project)} />
               <Stack variant="navTextBlock">
                 <Text as="div" variant="navTitle" wrap="truncate">{project.name}</Text>
                 {project.issueCount !== undefined && project.issueCount > 0 && (

@@ -4,6 +4,8 @@ export interface IProject {
   issueCount?: number;
   /** ISO timestamp of the project's most recently updated issue. */
   lastUpdatedAt?: string;
+  /** Present when the server found an icon for the project; changes with the icon file. */
+  iconVersion?: string;
 }
 
 export interface IConfiguredProjectSetting {

@@ -56,6 +56,12 @@ export async function fetchProjects(): Promise<IProject[]> {
   return data.projects || [];
 }
 
+/** URL of the project's auto-discovered icon, or null when the server found none. */
+export function getProjectIconUrl(project: IProject): string | null {
+  if (!project.iconVersion) return null;
+  return `${apiBase}/projects/${encodeURIComponent(project.name)}/icon?v=${encodeURIComponent(project.iconVersion)}`;
+}
+
 export async function fetchProjectSettings(): Promise<IProjectSettings> {
   const res = await fetch(`${apiBase}/settings/projects`);
   const data = await readApiResponse<IApiResponse<IProjectSettings>>(res, `${apiBase}/settings/projects`);

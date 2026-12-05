@@ -13,6 +13,7 @@ A web dashboard for [beads](https://github.com/steveyegge/beads), the local-firs
 - Multi-project issue browsing through the `bd` CLI
 - Built-in project manager for adding and persisting local project paths
 - Sidebar project sorting by name, most recent change or open-issue count, remembered per browser
+- Project icons discovered from each repo (favicons, `assets/icon.svg`, `<link rel="icon">` in `index.html`, …) using T3 Code's lookup order, with a coloured letter tile when none is found
 - Issue listing, details, statistics, labels, and edits routed through `bd`
 - List and Kanban views
 - Inline editing for titles, descriptions, notes, labels, and due dates

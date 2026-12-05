@@ -44,6 +44,7 @@ import {
 import { getAllowedCorsOrigins, isSameOrigin } from "./corsOrigins";
 import { getIssueFromBeadsCli } from "./getIssueFromBeadsCli";
 import { getIssueGitDiff } from "./gitDiff";
+import { getServableProjectIcon } from "./projectIcons";
 
 export const app = express();
 const HOST = process.env.HOST || "0.0.0.0";
@@ -72,11 +73,32 @@ let projectsCache: IProject[] = [];
 
 export async function loadProjects(): Promise<IProject[]> {
   const projectSettings = await readProjectSettings(PROJECT_SETTINGS_PATH);
-  if (projectSettings.exists) {
-    return getConfiguredProjects(PROJECT_SETTINGS_PATH);
-  }
-  return getProjectStats(await scanForProjects(ROOT_DIR));
+  const projects = projectSettings.exists
+    ? await getConfiguredProjects(PROJECT_SETTINGS_PATH)
+    : await getProjectStats(await scanForProjects(ROOT_DIR));
+  return attachProjectIcons(projects);
 }
+
+async function attachProjectIcons(projects: IProject[]): Promise<IProject[]> {
+  return Promise.all(
+    projects.map(async (project) => {
+      try {
+        const icon = await getServableProjectIcon(project.path);
+        return icon ? { ...project, iconVersion: icon.version } : project;
+      } catch (error) {
+        // A missing icon must never break the project list.
+        console.error(`Error resolving icon for ${project.path}:`, error);
+        return project;
+      }
+    }),
+  );
+}
+
+// Icons are user files: SVGs must not run scripts even when opened directly, and nothing is sniffed.
+const PROJECT_ICON_RESPONSE_HEADERS = {
+  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+  "X-Content-Type-Options": "nosniff",
+};
 
 // Scan and cache projects on startup
 async function refreshProjects(): Promise<IProject[]> {
@@ -194,6 +216,28 @@ app.get("/api/projects/:name", (req, res) => {
   } catch (error) {
     console.error("Error fetching project:", error);
     res.status(500).json({ ok: false, error: "Failed to fetch project" });
+  }
+});
+
+// GET /api/projects/:name/icon - The project's auto-discovered icon (see server/projectIcons.ts)
+app.get("/api/projects/:name/icon", async (req, res) => {
+  try {
+    const project = projectsCache.find((p) => p.name === req.params.name);
+    const icon = project ? await getServableProjectIcon(project.path) : null;
+    if (!icon) {
+      res.status(404).json({ ok: false, error: "Project icon not found" });
+      return;
+    }
+
+    // Requests carry ?v=<version>, so a changed icon gets a new URL and the old one can be cached.
+    res.sendFile(icon.filePath, {
+      dotfiles: "allow",
+      maxAge: req.query.v === icon.version ? "1d" : 0,
+      headers: { ...PROJECT_ICON_RESPONSE_HEADERS, "Content-Type": icon.contentType },
+    });
+  } catch (error) {
+    console.error("Error fetching project icon:", error);
+    res.status(500).json({ ok: false, error: "Failed to fetch project icon" });
   }
 });
 

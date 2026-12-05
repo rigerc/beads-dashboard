@@ -71,6 +71,8 @@ export interface IProject {
   issueCount?: number;
   /** `updated_at` of the most recently changed issue (any status), or undefined when the project has none. */
   lastUpdatedAt?: string;
+  /** Present when the project has an icon; changes with the icon file. See `server/projectIcons.ts`. */
+  iconVersion?: string;
 }
 
 export interface IIssue {
