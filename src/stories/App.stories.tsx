@@ -95,7 +95,9 @@ export const AddChildFromDashboard: Story = {
       await userEvent.click(recent.getByRole("button", { name: /Ship the release notes epic/i }));
       await userEvent.click(await documentBody.findByRole("button", { name: "Add child" }));
 
-      await expect(await documentBody.findByRole("dialog", { name: "Create Child Issue" })).toBeVisible();
+      const createDialog = await documentBody.findByRole("dialog", { name: "Create Child Issue" });
+      // The dialog fades in from zero opacity, so it is not visible the moment it appears.
+      await waitFor(() => expect(createDialog).toBeVisible());
       await expect(canvas.getByTestId("IssueList")).toBeInTheDocument();
     } finally {
       restoreFetch();
