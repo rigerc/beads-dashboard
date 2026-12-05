@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { getProjectStats, scanProjectDirectory, type IProject, type IProjectStatsOptions } from "./db";
+import { clearProjectScanCache, getProjectStats, scanProjectDirectoryCached, type IProject, type IProjectStatsOptions } from "./db";
 
 export const PROJECT_SETTINGS_FILE_NAME = ".projects.json";
 
@@ -109,7 +109,7 @@ async function summarizeProjectSettings(
   const settingsState = readProjectSettingsState(settingsFilePath);
   const candidates: IResolvedProjectCandidate[] = await Promise.all(settingsState.entries.map(async (entry) => {
     const resolvedPath = resolveConfiguredPath(settingsFilePath, entry.path);
-    const project = await scanProjectDirectory(resolvedPath);
+    const project = await scanProjectDirectoryCached(resolvedPath);
 
     return {
       path: entry.path,
@@ -206,6 +206,7 @@ export async function addProjectSetting(settingsFilePath: string, projectPath: s
 
   ensureUniqueConfiguredPath(settingsFilePath, settingsState.entries, sanitizedProjectPath);
   writeProjectSettingsState(settingsFilePath, [...settingsState.entries, { path: sanitizedProjectPath }]);
+  clearProjectScanCache();
 
   return readProjectSettings(settingsFilePath);
 }
@@ -228,6 +229,7 @@ export async function updateProjectSetting(
   ensureUniqueConfiguredPath(settingsFilePath, nextEntries, sanitizedNextPath, sanitizedCurrentPath);
   nextEntries[entryIndex] = { path: sanitizedNextPath };
   writeProjectSettingsState(settingsFilePath, nextEntries);
+  clearProjectScanCache();
 
   return readProjectSettings(settingsFilePath);
 }
@@ -242,5 +244,6 @@ export async function removeProjectSetting(settingsFilePath: string, projectPath
   }
 
   writeProjectSettingsState(settingsFilePath, nextEntries);
+  clearProjectScanCache();
   return readProjectSettings(settingsFilePath);
 }

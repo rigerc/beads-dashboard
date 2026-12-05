@@ -10,7 +10,7 @@ import {
   removeProjectSetting,
   updateProjectSetting,
 } from "../projectSettings";
-import { resetBeadsCliRunnerForTests, setBeadsCliRunnerForTests } from "../db";
+import { resetBeadsCliRunnerForTests, resetProjectCachesForTests, setBeadsCliRunnerForTests } from "../db";
 import type { BeadsCliExecutionResult, BeadsCliRunner } from "../getIssueFromBeadsCli";
 
 interface IRecordedCommand {
@@ -22,6 +22,7 @@ const tempPaths: string[] = [];
 
 afterEach(() => {
   resetBeadsCliRunnerForTests();
+  resetProjectCachesForTests();
 
   for (const tempPath of tempPaths.splice(0, tempPaths.length)) {
     rmSync(tempPath, { recursive: true, force: true });
@@ -46,6 +47,10 @@ function createProjectDirectory(rootPath: string, projectName: string): string {
 
 function commandKey(cwd: string, args: string[]): string {
   return `${cwd} :: ${args.join(" ")}`;
+}
+
+function countCommandsStartingWith(commands: IRecordedCommand[], firstArg: string): number {
+  return commands.filter((command) => command.args[0] === firstArg).length;
 }
 
 function success(stdout: string): BeadsCliExecutionResult {
@@ -131,6 +136,28 @@ describe("projectSettings", () => {
       },
     ]);
     expect((await getConfiguredProjects(settingsPath)).map((project) => project.name)).toEqual(["alpha", "beta"]);
+    // The second read reuses the bd where results from the first one.
+    expect(countCommandsStartingWith(recordedCommands, "where")).toBe(3);
+  });
+
+  it("reruns bd where after project settings change", async () => {
+    const rootPath = createTempRoot();
+    const alphaPath = createProjectDirectory(rootPath, "alpha");
+    const betaPath = createProjectDirectory(rootPath, "beta");
+    const settingsPath = join(rootPath, ".projects.json");
+    const recordedCommands: IRecordedCommand[] = [];
+    const outputs = new Map<string, BeadsCliExecutionResult>();
+    seedProjectCommands(alphaPath, outputs, 1);
+    seedProjectCommands(betaPath, outputs, 1);
+    setBeadsCliRunnerForTests(createRunner(outputs, recordedCommands));
+
+    writeFileSync(settingsPath, JSON.stringify({ projects: [{ path: alphaPath }] }, null, 2) + "\n");
+    await getConfiguredProjects(settingsPath);
+    expect(countCommandsStartingWith(recordedCommands, "where")).toBe(1);
+
+    // Adding a project clears the scan cache, so the settings read rescans both.
+    await addProjectSetting(settingsPath, betaPath);
+    expect(countCommandsStartingWith(recordedCommands, "where")).toBe(3);
   });
 
   it("rejects duplicate configured project names that would collide in the API", async () => {

@@ -49,9 +49,10 @@ interface IApiResponse<T> {
 // Projects
 // ============================================================================
 
-export async function fetchProjects(): Promise<IProject[]> {
-  const res = await fetch(`${apiBase}/projects`);
-  const data = await readApiResponse<IApiResponse<IProject[]>>(res, `${apiBase}/projects`);
+export async function fetchProjects(refresh = false): Promise<IProject[]> {
+  const url = refresh ? `${apiBase}/projects?refresh=1` : `${apiBase}/projects`;
+  const res = await fetch(url);
+  const data = await readApiResponse<IApiResponse<IProject[]>>(res, url);
   if (!data.ok) throw new Error(data.error || "Failed to fetch projects");
   return data.projects || [];
 }

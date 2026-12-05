@@ -90,6 +90,12 @@ configured project path.
 The server does not read Beads storage files directly. If a path does not work with `bd where --json`, the dashboard
 does not treat it as a supported project.
 
+To avoid spawning `bd` on every request, the server caches project-level data: the project list for 30 seconds
+(concurrent requests share a reload, and `GET /api/projects?refresh=1` forces one), each project's status summary for
+30 seconds, the most recently updated issue timestamp for 5 minutes, and `bd where` results for configured paths for
+5 minutes. Issue mutations refresh only the affected project; project-settings changes and forced refreshes clear the
+caches.
+
 ## Usage
 
 Use the package command to serve the built dashboard UI and API from one server:

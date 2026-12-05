@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express, { type Request } from "express";
+import compression from "compression";
 import cors from "cors";
 import http from "http";
 import { WebSocketServer, WebSocket } from "ws";
@@ -26,12 +27,17 @@ import {
   getReadyIssues,
   getBlockedIssues,
   getDetailedProjectStats,
+  getProjectStatusSummaries,
+  refreshProjectSummary,
+  clearProjectDataCaches,
+  invalidateLastUpdatedAt,
   toggleIssuePinned,
   updateIssueDueDate,
   addIssueLabel,
   removeIssueLabel,
   type IIssue,
   type IProject,
+  type IStatusSummary,
 } from "./db";
 import {
   addProjectSetting,
@@ -46,6 +52,7 @@ import { getAllowedCorsOrigins, isSameOrigin } from "./corsOrigins";
 import { getIssueFromBeadsCli } from "./getIssueFromBeadsCli";
 import { getIssueGitDiff } from "./gitDiff";
 import { getServableProjectIcon } from "./projectIcons";
+import { RefreshableLoader } from "./cache";
 
 export const app = express();
 const HOST = process.env.HOST || "0.0.0.0";
@@ -65,12 +72,28 @@ app.use(
     callback(new Error(`Origin not allowed by CORS: ${origin}`));
   }),
 );
+// Compress JSON/HTML responses (issue lists are large). WebSocket upgrades are
+// handled by the HTTP server directly, so this middleware never sees them.
+app.use(compression());
 app.use(express.json());
 
 export const server = http.createServer(app);
 
 // In-memory cache for projects
 let projectsCache: IProject[] = [];
+
+// A project load runs `bd where`, `bd status`, and `bd list` per project, so the
+// last result is shared for 30 s. Requests that arrive during a reload share
+// its in-flight promise instead of starting another one.
+const PROJECTS_CACHE_TTL_MS = 30_000;
+
+const projectsLoader = new RefreshableLoader<IProject[]>({
+  getTtlMs: () => PROJECTS_CACHE_TTL_MS,
+  load: async () => {
+    projectsCache = await loadProjects();
+    return projectsCache;
+  },
+});
 
 export async function loadProjects(): Promise<IProject[]> {
   // Only check that the file exists here: readProjectSettings would run every bd command a second time.
@@ -103,8 +126,28 @@ const PROJECT_ICON_RESPONSE_HEADERS = {
 
 // Scan and cache projects on startup
 async function refreshProjects(): Promise<IProject[]> {
-  projectsCache = await loadProjects();
-  return projectsCache;
+  // A forced reload must not reuse summary, timestamp, or `bd where` caches
+  // that predate the reload.
+  clearProjectDataCaches();
+  return projectsLoader.get(true);
+}
+
+// Serves the cached project list while it is fresh; concurrent callers share
+// the same reload promise.
+async function getProjects(): Promise<IProject[]> {
+  return projectsLoader.get();
+}
+
+/**
+ * Refreshes only the mutated project: one `bd status` run, then the cached
+ * list entry and project-level caches are updated in place.
+ */
+async function refreshProjectAfterMutation(project: IProject): Promise<void> {
+  const issueCount = await refreshProjectSummary(project.path);
+  const cachedProject = projectsCache.find((entry) => entry.path === project.path);
+  if (cachedProject) {
+    cachedProject.issueCount = issueCount;
+  }
 }
 
 // ============================================================================
@@ -112,9 +155,9 @@ async function refreshProjects(): Promise<IProject[]> {
 // ============================================================================
 
 // GET /api/projects - List all projects with issue counts
-app.get("/api/projects", async (_req, res) => {
+app.get("/api/projects", async (req, res) => {
   try {
-    const projects = await refreshProjects();
+    const projects = req.query.refresh === "1" ? await refreshProjects() : await getProjects();
     res.json({ ok: true, projects });
   } catch (error) {
     console.error("Error fetching projects:", error);
@@ -365,8 +408,8 @@ app.post("/api/projects/:name/issues", async (req, res) => {
     });
 
     if (success) {
-      // Refresh project stats
-      await refreshProjects();
+      // Refresh only this project instead of reloading the whole list.
+      await refreshProjectAfterMutation(project);
       // Broadcast update
       broadcastUpdate({ type: "issue-created", project: project.name, issueId: id });
       res.json({ ok: true });
@@ -410,9 +453,12 @@ app.patch("/api/projects/:name/issues/:id", async (req, res) => {
     }
 
     if (success) {
-      // Refresh project stats if status changed
+      // Status changes can change the open-issue count, so refresh just this project.
       if (status !== undefined) {
-        await refreshProjects();
+        await refreshProjectAfterMutation(project);
+      } else {
+        // Other edits still change the issue's updated_at, so drop the timestamp.
+        invalidateLastUpdatedAt(project.path);
       }
       // Broadcast update
       broadcastUpdate({ type: "issue-updated", project: project.name, issueId: req.params.id });
@@ -437,7 +483,7 @@ app.delete("/api/projects/:name/issues/:id", async (req, res) => {
     const success = await deleteIssue(project.path, req.params.id);
 
     if (success) {
-      await refreshProjects();
+      await refreshProjectAfterMutation(project);
       broadcastUpdate({ type: "issue-deleted", project: project.name, issueId: req.params.id });
       res.json({ ok: true });
     } else {
@@ -539,6 +585,28 @@ interface IProjectStatsSummary {
 
 type ProjectStatsMap = Record<string, IProjectStatsSummary>;
 
+interface IStatusTotals {
+  total: number;
+  open: number;
+  in_progress: number;
+  closed: number;
+  blocked: number;
+  ready: number;
+  overdue: number;
+}
+
+function summarizeStatusSummary(summary: IStatusSummary): IStatusTotals {
+  return {
+    total: summary.total_issues ?? 0,
+    open: summary.open_issues ?? 0,
+    in_progress: summary.in_progress_issues ?? 0,
+    closed: summary.closed_issues ?? 0,
+    blocked: summary.blocked_issues ?? 0,
+    ready: summary.ready_issues ?? 0,
+    overdue: summary.overdue_issues ?? 0,
+  };
+}
+
 // GET /api/stats - Get aggregated stats across all projects
 app.get("/api/stats", async (_req, res) => {
   try {
@@ -553,24 +621,29 @@ app.get("/api/stats", async (_req, res) => {
       byProject: {} as ProjectStatsMap,
     };
 
-    for (const project of projectsCache) {
-      try {
-        const stats = await getDetailedProjectStats(project.path);
-        aggregated.total += stats.total;
-        aggregated.open += stats.open;
-        aggregated.in_progress += stats.in_progress;
-        aggregated.closed += stats.closed;
-        aggregated.blocked += stats.blocked;
-        aggregated.ready += stats.ready;
-        aggregated.overdue += stats.overdue;
-        aggregated.byProject[project.name] = {
-          total: stats.total,
-          open: stats.open,
-          ready: stats.ready,
-        };
-      } catch {
-        // Skip projects with errors
+    // The status summaries are collected during project loads, so this route
+    // normally issues no `bd` calls. Missing entries are fetched in parallel.
+    const statusSummaries = await getProjectStatusSummaries(projectsCache.map((project) => project.path));
+    const projectsByPath = new Map(projectsCache.map((project) => [project.path, project]));
+    for (const { path: projectPath, summary } of statusSummaries) {
+      const project = projectsByPath.get(projectPath);
+      if (!summary || !project) {
+        continue;
       }
+
+      const stats = summarizeStatusSummary(summary);
+      aggregated.total += stats.total;
+      aggregated.open += stats.open;
+      aggregated.in_progress += stats.in_progress;
+      aggregated.closed += stats.closed;
+      aggregated.blocked += stats.blocked;
+      aggregated.ready += stats.ready;
+      aggregated.overdue += stats.overdue;
+      aggregated.byProject[project.name] = {
+        total: stats.total,
+        open: stats.open,
+        ready: stats.ready,
+      };
     }
 
     res.json({ ok: true, stats: aggregated });
@@ -583,17 +656,20 @@ app.get("/api/stats", async (_req, res) => {
 // GET /api/ready - Get ready issues across all projects
 app.get("/api/ready", async (_req, res) => {
   try {
-    const allReady: IIssue[] = [];
-    for (const project of projectsCache) {
-      try {
-        const issues = await getReadyIssues(project.path);
-        for (const issue of issues) {
-          allReady.push({ ...issue, project: project.name });
+    // Load every project in parallel; Promise.all keeps the project order, and
+    // the priority/updated_at sort below makes the final order deterministic.
+    const issuesByProject = await Promise.all(
+      projectsCache.map(async (project) => {
+        try {
+          const issues = await getReadyIssues(project.path);
+          return issues.map((issue) => ({ ...issue, project: project.name }));
+        } catch {
+          return [];
         }
-      } catch {
-        // Skip projects with errors
-      }
-    }
+      }),
+    );
+    const allReady = issuesByProject.flat();
+
     // Sort by priority then updated_at
     allReady.sort((a, b) => {
       if (a.priority !== b.priority) return a.priority - b.priority;
@@ -665,6 +741,7 @@ app.post("/api/projects/:name/issues/:id/pin", async (req, res) => {
     }
     const success = await toggleIssuePinned(project.path, req.params.id);
     if (success) {
+      invalidateLastUpdatedAt(project.path);
       broadcastUpdate({ type: "issue-updated", project: project.name, issueId: req.params.id });
       res.json({ ok: true });
     } else {
@@ -691,6 +768,7 @@ app.post("/api/projects/:name/issues/:id/labels", async (req, res) => {
     }
     const success = await addIssueLabel(project.path, req.params.id, label);
     if (success) {
+      invalidateLastUpdatedAt(project.path);
       broadcastUpdate({ type: "issue-updated", project: project.name, issueId: req.params.id });
       res.json({ ok: true });
     } else {
@@ -712,6 +790,7 @@ app.delete("/api/projects/:name/issues/:id/labels/:label", async (req, res) => {
     }
     const success = await removeIssueLabel(project.path, req.params.id, req.params.label);
     if (success) {
+      invalidateLastUpdatedAt(project.path);
       broadcastUpdate({ type: "issue-updated", project: project.name, issueId: req.params.id });
       res.json({ ok: true });
     } else {

@@ -5,20 +5,28 @@ import { afterEach, describe, expect, it } from "bun:test";
 
 import {
   addIssueLabel,
+  clearProjectScanCache,
   createIssue,
   getAllLabels,
   getBlockedIssues,
   getDetailedProjectStats,
   getProjectIssues,
   getProjectStats,
+  getProjectStatusSummaries,
+  getProjectStatusSummary,
   getReadyIssues,
+  refreshProjectSummary,
   resetBeadsCliRunnerForTests,
+  resetProjectCachesForTests,
   scanForProjects,
+  scanProjectDirectoryCached,
   setBeadsCliRunnerForTests,
+  setProjectCacheTtlsForTests,
   toggleIssuePinned,
   updateIssueStatus,
   type IProject,
 } from "../db";
+import { setClockForTests } from "../cache";
 import type { BeadsCliExecutionResult, BeadsCliRunner } from "../getIssueFromBeadsCli";
 
 interface IRecordedCommand {
@@ -30,6 +38,8 @@ const tempPaths: string[] = [];
 
 afterEach(() => {
   resetBeadsCliRunnerForTests();
+  resetProjectCachesForTests();
+  setClockForTests(null);
 
   for (const tempPath of tempPaths.splice(0, tempPaths.length)) {
     rmSync(tempPath, { recursive: true, force: true });
@@ -285,5 +295,130 @@ describe("bd CLI project source", () => {
       { cwd: projectPath, args: ["show", "bd-3", "--json", "--long"] },
       { cwd: projectPath, args: ["update", "bd-3", "--set-metadata", "pinned=false", "--json"] },
     ]);
+  });
+});
+
+function statusOutput(totalIssues: number, closedIssues = 0): BeadsCliExecutionResult {
+  return success(
+    JSON.stringify({
+      schema_version: 1,
+      summary: { total_issues: totalIssues, closed_issues: closedIssues },
+    }),
+  );
+}
+
+function countCommandsStartingWith(commands: IRecordedCommand[], firstArg: string): number {
+  return commands.filter((command) => command.args[0] === firstArg).length;
+}
+
+describe("status summary cache", () => {
+  it("reuses a summary until its TTL expires, then reloads", async () => {
+    const projectPath = createTempRoot();
+    let now = 1_000;
+    setClockForTests({ now: () => now });
+    setProjectCacheTtlsForTests({ statusSummaryMs: 1_000 });
+    const recordedCommands: IRecordedCommand[] = [];
+    const outputs = new Map([[commandKey(projectPath, ["status", "--json"]), statusOutput(3, 1)]]);
+    setBeadsCliRunnerForTests(createRunner(outputs, recordedCommands));
+
+    const firstSummary = await getProjectStatusSummary(projectPath);
+    now += 999;
+    expect(await getProjectStatusSummary(projectPath)).toEqual(firstSummary);
+    expect(recordedCommands).toHaveLength(1);
+
+    now += 1;
+    expect(await getProjectStatusSummary(projectPath)).toEqual(firstSummary);
+    expect(recordedCommands).toHaveLength(2);
+  });
+
+  it("collects every project summary without running bd list", async () => {
+    const alphaPath = createTempRoot();
+    const betaPath = createTempRoot();
+    const recordedCommands: IRecordedCommand[] = [];
+    const outputs = new Map([
+      [commandKey(alphaPath, ["status", "--json"]), statusOutput(2)],
+      [commandKey(betaPath, ["status", "--json"]), statusOutput(5, 1)],
+    ]);
+    setBeadsCliRunnerForTests(createRunner(outputs, recordedCommands));
+
+    const summaries = await getProjectStatusSummaries([alphaPath, betaPath]);
+
+    expect(summaries.map((entry) => entry.summary?.total_issues)).toEqual([2, 5]);
+    expect(recordedCommands).toHaveLength(2);
+    expect(recordedCommands.every((command) => command.args[0] === "status")).toBe(true);
+    expect(countCommandsStartingWith(recordedCommands, "list")).toBe(0);
+  });
+});
+
+describe("lastUpdatedAt cache", () => {
+  it("reuses a timestamp across project reloads until its TTL expires", async () => {
+    const projectPath = createTempRoot();
+    let now = 1_000;
+    setClockForTests({ now: () => now });
+    setProjectCacheTtlsForTests({ lastUpdatedAtMs: 1_000 });
+    const recordedCommands: IRecordedCommand[] = [];
+    const outputs = new Map([
+      [commandKey(projectPath, ["status", "--json"]), statusOutput(2)],
+      [
+        commandKey(projectPath, ["list", "--json", "--all", "--no-pager", "--sort", "updated", "--limit", "1"]),
+        success(JSON.stringify([{ id: "bd-1", title: "First", updated_at: "2026-04-28T11:00:00Z" }])),
+      ],
+    ]);
+    setBeadsCliRunnerForTests(createRunner(outputs, recordedCommands));
+    const project: IProject = { name: "example", path: projectPath };
+
+    await getProjectStats([project]);
+    await getProjectStats([project]);
+    expect(countCommandsStartingWith(recordedCommands, "list")).toBe(1);
+
+    now += 1_000;
+    await getProjectStats([project]);
+    expect(countCommandsStartingWith(recordedCommands, "list")).toBe(2);
+  });
+
+  it("drops the timestamp after a mutation refresh", async () => {
+    const projectPath = createTempRoot();
+    const recordedCommands: IRecordedCommand[] = [];
+    const outputs = new Map([
+      [commandKey(projectPath, ["status", "--json"]), statusOutput(2)],
+      [
+        commandKey(projectPath, ["list", "--json", "--all", "--no-pager", "--sort", "updated", "--limit", "1"]),
+        success(JSON.stringify([{ id: "bd-1", title: "First", updated_at: "2026-04-28T11:00:00Z" }])),
+      ],
+    ]);
+    setBeadsCliRunnerForTests(createRunner(outputs, recordedCommands));
+    const project: IProject = { name: "example", path: projectPath };
+
+    await getProjectStats([project]);
+    await refreshProjectSummary(projectPath);
+    await getProjectStats([project]);
+
+    expect(countCommandsStartingWith(recordedCommands, "list")).toBe(2);
+  });
+});
+
+describe("configured project scan cache", () => {
+  it("reuses bd where results until the TTL expires or the cache is cleared", async () => {
+    const projectPath = createTempRoot();
+    let now = 1_000;
+    setClockForTests({ now: () => now });
+    setProjectCacheTtlsForTests({ projectScanMs: 1_000 });
+    const recordedCommands: IRecordedCommand[] = [];
+    const outputs = new Map([
+      [commandKey(projectPath, ["where", "--json"]), success(JSON.stringify({ schema_version: 1, path: `${projectPath}/.beads` }))],
+    ]);
+    setBeadsCliRunnerForTests(createRunner(outputs, recordedCommands));
+
+    await scanProjectDirectoryCached(projectPath);
+    await scanProjectDirectoryCached(projectPath);
+    expect(recordedCommands).toHaveLength(1);
+
+    now += 1_000;
+    await scanProjectDirectoryCached(projectPath);
+    expect(recordedCommands).toHaveLength(2);
+
+    clearProjectScanCache();
+    await scanProjectDirectoryCached(projectPath);
+    expect(recordedCommands).toHaveLength(3);
   });
 });

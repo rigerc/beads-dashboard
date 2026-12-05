@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { TtlCache } from "./cache";
 import { getIssueFromBeadsCli, runBeadsCli, type BeadsCliRunner } from "./getIssueFromBeadsCli";
 
 export interface ICreateIssueData {
@@ -32,7 +33,7 @@ interface IJsonObjectMap {
   [key: string]: unknown;
 }
 
-interface IStatusSummary {
+export interface IStatusSummary {
   total_issues?: number;
   open_issues?: number;
   in_progress_issues?: number;
@@ -60,6 +61,23 @@ export interface ILabelCount {
 
 type BeadsCliArgs = string[];
 type IssueFieldValue = string | number | null;
+
+// The dashboard refreshes its own views far more often than the underlying
+// issues change, so these caches trade a little staleness for far fewer `bd`
+// process spawns.
+const STATUS_SUMMARY_TTL_MS = 30_000;
+const LAST_UPDATED_AT_TTL_MS = 5 * 60_000;
+const PROJECT_SCAN_TTL_MS = 5 * 60_000;
+
+// Mutable copies so tests can shorten a TTL without rebuilding the instances.
+let statusSummaryTtlMs = STATUS_SUMMARY_TTL_MS;
+let lastUpdatedAtTtlMs = LAST_UPDATED_AT_TTL_MS;
+let projectScanTtlMs = PROJECT_SCAN_TTL_MS;
+
+const statusSummaryCache = new TtlCache<IStatusSummary>({ getTtlMs: () => statusSummaryTtlMs });
+// `null` means "the project has no issues", which is different from "not cached".
+const lastUpdatedAtCache = new TtlCache<string | null>({ getTtlMs: () => lastUpdatedAtTtlMs });
+const projectScanCache = new TtlCache<IProject | null>({ getTtlMs: () => projectScanTtlMs });
 
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", ".next", ".nuxt", "coverage", "__pycache__", ".venv", "venv"]);
 
@@ -384,9 +402,68 @@ function mapStatusResponse(payload: unknown): IStatusResponse {
   };
 }
 
-async function getStatusSummary(projectPath: string): Promise<IStatusSummary> {
+async function fetchStatusSummary(projectPath: string): Promise<IStatusSummary> {
   const stdout = await runCli(["status", "--json"], projectPath, "bd status");
   return mapStatusResponse(parseJsonPayload(stdout, "bd status")).summary;
+}
+
+/**
+ * Cached `bd status` summary for a project. Project loads refresh these
+ * naturally, so the stats route can aggregate without extra `bd list` calls.
+ */
+export async function getProjectStatusSummary(projectPath: string): Promise<IStatusSummary> {
+  const cachedSummary = statusSummaryCache.get(projectPath);
+  if (cachedSummary !== undefined) {
+    return cachedSummary;
+  }
+
+  return refreshStatusSummary(projectPath);
+}
+
+async function refreshStatusSummary(projectPath: string): Promise<IStatusSummary> {
+  const summary = await fetchStatusSummary(projectPath);
+  statusSummaryCache.set(projectPath, summary);
+  return summary;
+}
+
+export interface IProjectStatusSummaryResult {
+  path: string;
+  summary: IStatusSummary | null;
+}
+
+/**
+ * Status summaries for the given projects, loaded in parallel. A failing
+ * project resolves to a null summary instead of failing the whole batch.
+ */
+export async function getProjectStatusSummaries(projectPaths: string[]): Promise<IProjectStatusSummaryResult[]> {
+  return Promise.all(
+    projectPaths.map(async (projectPath) => {
+      try {
+        return { path: projectPath, summary: await getProjectStatusSummary(projectPath) };
+      } catch {
+        return { path: projectPath, summary: null };
+      }
+    }),
+  );
+}
+
+function countOpenIssues(summary: IStatusSummary): number {
+  const total = summary.total_issues ?? 0;
+  const closed = summary.closed_issues ?? 0;
+
+  return Math.max(total - closed, 0);
+}
+
+/**
+ * Refreshes one project after a dashboard mutation: one `bd status` run, then
+ * the summary is written back into the cache and `lastUpdatedAt` is dropped so
+ * the next project reload picks up the new timestamp. Returns the new
+ * open-issue count for the caller's cached project entry.
+ */
+export async function refreshProjectSummary(projectPath: string): Promise<number> {
+  const summary = await refreshStatusSummary(projectPath);
+  lastUpdatedAtCache.delete(projectPath);
+  return countOpenIssues(summary);
 }
 
 function summarizeIssues(issues: IIssue[], summary: IStatusSummary): IProjectStats {
@@ -422,6 +499,59 @@ export function resetBeadsCliRunnerForTests(): void {
   beadsCliRunner = runBeadsCli;
 }
 
+export function clearStatusSummaryCache(): void {
+  statusSummaryCache.clear();
+}
+
+export function clearLastUpdatedAtCache(): void {
+  lastUpdatedAtCache.clear();
+}
+
+/** Drops one project's cached timestamp after a dashboard mutation. */
+export function invalidateLastUpdatedAt(projectPath: string): void {
+  lastUpdatedAtCache.delete(projectPath);
+}
+
+export function clearProjectScanCache(): void {
+  projectScanCache.clear();
+}
+
+/**
+ * Clears every project-level cache. A forced refresh must not reuse summaries,
+ * timestamps, or `bd where` results that predate the reload.
+ */
+export function clearProjectDataCaches(): void {
+  clearStatusSummaryCache();
+  clearLastUpdatedAtCache();
+  clearProjectScanCache();
+}
+
+export interface IProjectCacheTtlOverrides {
+  statusSummaryMs?: number;
+  lastUpdatedAtMs?: number;
+  projectScanMs?: number;
+}
+
+export function setProjectCacheTtlsForTests(overrides: IProjectCacheTtlOverrides): void {
+  if (overrides.statusSummaryMs !== undefined) {
+    statusSummaryTtlMs = overrides.statusSummaryMs;
+  }
+  if (overrides.lastUpdatedAtMs !== undefined) {
+    lastUpdatedAtTtlMs = overrides.lastUpdatedAtMs;
+  }
+  if (overrides.projectScanMs !== undefined) {
+    projectScanTtlMs = overrides.projectScanMs;
+  }
+}
+
+/** Clears the caches and restores the production TTLs after a test. */
+export function resetProjectCachesForTests(): void {
+  clearProjectDataCaches();
+  statusSummaryTtlMs = STATUS_SUMMARY_TTL_MS;
+  lastUpdatedAtTtlMs = LAST_UPDATED_AT_TTL_MS;
+  projectScanTtlMs = PROJECT_SCAN_TTL_MS;
+}
+
 export async function scanProjectDirectory(projectPath: string): Promise<IProject | null> {
   const resolvedPath = path.resolve(projectPath);
   const result = await beadsCliRunner(["where", "--json"], resolvedPath);
@@ -434,6 +564,23 @@ export async function scanProjectDirectory(projectPath: string): Promise<IProjec
     name: path.basename(resolvedPath),
     path: resolvedPath,
   };
+}
+
+/**
+ * `scanProjectDirectory` with a 5 minute cache, used for configured project
+ * paths so routine reloads do not re-run `bd where` for every project.
+ * Settings changes and forced refreshes clear the cache.
+ */
+export async function scanProjectDirectoryCached(projectPath: string): Promise<IProject | null> {
+  const resolvedPath = path.resolve(projectPath);
+  const cachedProject = projectScanCache.get(resolvedPath);
+  if (cachedProject !== undefined) {
+    return cachedProject;
+  }
+
+  const project = await scanProjectDirectory(resolvedPath);
+  projectScanCache.set(resolvedPath, project);
+  return project;
 }
 
 export async function scanForProjects(rootDir: string): Promise<IProject[]> {
@@ -514,12 +661,10 @@ export async function getProjectStats(projects: IProject[], options: IProjectSta
   return Promise.all(
     projects.map(async (project) => {
       const [summary, lastUpdatedAt] = await Promise.all([
-        getStatusSummary(project.path),
+        getProjectStatusSummary(project.path),
         includeLastUpdatedAt ? getLastUpdatedAt(project.path) : undefined,
       ]);
-      const closed = summary.closed_issues ?? 0;
-      const total = summary.total_issues ?? 0;
-      return { ...project, issueCount: Math.max(total - closed, 0), lastUpdatedAt };
+      return { ...project, issueCount: countOpenIssues(summary), lastUpdatedAt };
     }),
   );
 }
@@ -528,6 +673,17 @@ export async function getProjectStats(projects: IProject[], options: IProjectSta
 const LAST_UPDATED_ISSUE_ARGS: BeadsCliArgs = ["list", "--json", "--all", "--no-pager", "--sort", "updated", "--limit", "1"];
 
 async function getLastUpdatedAt(projectPath: string): Promise<string | undefined> {
+  const cachedLastUpdatedAt = lastUpdatedAtCache.get(projectPath);
+  if (cachedLastUpdatedAt !== undefined) {
+    return cachedLastUpdatedAt ?? undefined;
+  }
+
+  const lastUpdatedAt = await fetchLastUpdatedAt(projectPath);
+  lastUpdatedAtCache.set(projectPath, lastUpdatedAt ?? null);
+  return lastUpdatedAt;
+}
+
+async function fetchLastUpdatedAt(projectPath: string): Promise<string | undefined> {
   const stdout = await runCli(LAST_UPDATED_ISSUE_ARGS, projectPath, "bd list");
   const payload = parseJsonPayload(stdout, "bd list");
   if (!Array.isArray(payload)) {
@@ -538,7 +694,7 @@ async function getLastUpdatedAt(projectPath: string): Promise<string | undefined
 }
 
 export async function getDetailedProjectStats(projectPath: string): Promise<IProjectStats> {
-  const [summary, issues] = await Promise.all([getStatusSummary(projectPath), getProjectIssues(projectPath)]);
+  const [summary, issues] = await Promise.all([getProjectStatusSummary(projectPath), getProjectIssues(projectPath)]);
   return summarizeIssues(issues, summary);
 }
 

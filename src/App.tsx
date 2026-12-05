@@ -20,6 +20,11 @@ import "./index.css";
 
 type EditableField = "title" | "description" | "notes";
 
+interface ILoadProjectsOptions {
+  /** Ask the server to bypass its project-list cache. */
+  refresh?: boolean;
+}
+
 export function App(): JSX.Element {
   const [projects, setProjects] = useState<IProject[]>([]);
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
@@ -35,10 +40,10 @@ export function App(): JSX.Element {
   const [isNavigationOpen, setIsNavigationOpen] = useState(false);
 
   // Load projects
-  const loadProjects = useCallback(async (): Promise<IProject[]> => {
+  const loadProjects = useCallback(async (options: ILoadProjectsOptions = {}): Promise<IProject[]> => {
     setIsLoadingProjects(true);
     try {
-      const data = await fetchProjects();
+      const data = await fetchProjects(options.refresh);
       setProjects(data);
       setSelectedProject((currentSelectedProject) => {
         if (!currentSelectedProject) {
@@ -62,6 +67,11 @@ export function App(): JSX.Element {
       setIsLoadingProjects(false);
     }
   }, []);
+
+  // The sidebar's refresh button bypasses the server's 30 s project-list cache.
+  const handleRefreshProjects = useCallback((): void => {
+    void loadProjects({ refresh: true });
+  }, [loadProjects]);
 
   // Load issues
   const loadIssues = useCallback(
@@ -484,7 +494,7 @@ export function App(): JSX.Element {
         projects={projects}
         selectedProject={selectedProject}
         onSelectProject={handleSelectProject}
-        onRefresh={loadProjects}
+        onRefresh={handleRefreshProjects}
         onProjectsChanged={handleProjectsChanged}
         isLoading={isLoadingProjects}
       />
@@ -496,7 +506,7 @@ export function App(): JSX.Element {
             projects={projects}
             selectedProject={selectedProject}
             onSelectProject={handleSelectProjectFromSheet}
-            onRefresh={loadProjects}
+            onRefresh={handleRefreshProjects}
             onProjectsChanged={handleProjectsChanged}
             isLoading={isLoadingProjects}
           />
