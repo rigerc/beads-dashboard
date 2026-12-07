@@ -5,7 +5,7 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-black shadow-xs hover:bg-primary/90 hover:text-white",
+        default: "bg-primary text-primary-foreground shadow-xs hover:bg-primary/90",
         destructive:
           "bg-destructive text-white shadow-xs hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60",
         outline: "border bg-background shadow-xs dark:bg-input/30 dark:border-input",
@@ -23,7 +23,7 @@ export const buttonVariants = cva(
           "relative w-full justify-start rounded-none border-b border-border text-left transition-colors hover:bg-surface/50",
         panel: "w-full rounded-none justify-between hover:bg-surface/50",
         status: "rounded-lg font-medium",
-        tab: "rounded-none border-b-2 border-transparent text-muted",
+        tab: "shrink-0 rounded-none border-b-2 border-transparent text-muted",
         segment: "rounded-[calc(var(--radius-md)-2px)] text-secondary hover:text-primary",
         dependency: "w-full justify-start rounded bg-surface text-left hover:bg-elevated",
         blockedDependency: "w-full justify-start rounded bg-red-500/10 text-left hover:bg-red-500/20",

@@ -36,7 +36,6 @@ import {
   DropdownMenuPositioner,
 } from "@/components/ui/DropdownMenu";
 import { ScrollArea } from "@/components/ui/ScrollArea";
-import { Separator } from "@/components/ui/Separator";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Icon, Panel, Pill, SectionHeading, Stack, Text, TimelineDot } from "@/components/ui/appPrimitives";
@@ -45,6 +44,8 @@ import { Textarea } from "@/components/ui/Textarea";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { IssueGitDiffPanel } from "@/components/IssueGitDiffPanel";
 import { formatIssueAssignee } from "@/lib/formatIssueAssignee";
+import { formatTimeAgo } from "@/lib/formatTimeAgo";
+import { ISSUE_DETAIL_ATTRIBUTE } from "@/lib/keyboard";
 
 interface IIssueDetailProps {
   issue: ISsue | null;
@@ -67,6 +68,8 @@ interface IIssueDetailProps {
   isLoadingGitDiff?: boolean;
   gitDiffError?: string | null;
   onLoadGitDiff?: () => void;
+  /** Title of `issue.parent`, when the caller knows it. */
+  parentTitle?: string;
 }
 
 interface IStatusConfigItem {
@@ -208,6 +211,27 @@ function formatEventDescription(event: ISsueEvent): string {
   }
 }
 
+function formatAge(dateString: string): string {
+  const age = formatTimeAgo(dateString);
+  // Short ages read as "3h ago"; older ones are already a date.
+  return /^\d+[mhd]$/.test(age) ? `${age} ago` : age;
+}
+
+interface IMetaItemProps {
+  term: string;
+  title?: string;
+  children: string;
+}
+
+function MetaItem({ term, title, children }: IMetaItemProps): JSX.Element {
+  return (
+    <div className="flex min-w-0 items-baseline gap-1.5" title={title}>
+      <dt className="text-muted">{term}</dt>
+      <dd className="truncate text-secondary">{children}</dd>
+    </div>
+  );
+}
+
 export function IssueDetail({
   issue,
   open,
@@ -229,6 +253,7 @@ export function IssueDetail({
   isLoadingGitDiff = false,
   gitDiffError = null,
   onLoadGitDiff,
+  parentTitle,
 }: IIssueDetailProps): JSX.Element | null {
   type EditField = "title" | "description" | "notes";
   const [editingField, setEditingField] = useState<EditField | null>(null);
@@ -236,6 +261,18 @@ export function IssueDetail({
   const [newLabel, setNewLabel] = useState("");
   const [isAddingLabel, setIsAddingLabel] = useState(false);
   const [isEditingDueDate, setIsEditingDueDate] = useState(false);
+  const issueKey = issue ? `${issue.project}:${issue.id}` : null;
+  const [editorIssueKey, setEditorIssueKey] = useState(issueKey);
+
+  // Back, Forward and linked issues swap the issue under an open editor; a draft must not follow along.
+  if (issueKey !== editorIssueKey) {
+    setEditorIssueKey(issueKey);
+    setEditingField(null);
+    setEditValue("");
+    setNewLabel("");
+    setIsAddingLabel(false);
+    setIsEditingDueDate(false);
+  }
 
   const startEditing = (field: EditField, currentValue: string) => {
     setEditingField(field);
@@ -289,6 +326,25 @@ export function IssueDetail({
   const hasDueDate = issue.due_at || issue.defer_until;
   const assigneeLabel = formatIssueAssignee(issue.assignee);
   const isIssuePinned = Boolean(issue.pinned);
+  const showDescription = Boolean(issue.description) || editingField === "description";
+  const showNotes = Boolean(issue.notes) || editingField === "notes";
+  const showLabels = Boolean(hasLabels) || isAddingLabel;
+  const showSchedule = Boolean(hasDueDate) || isEditingDueDate;
+  // Empty sections collapse into this row of actions.
+  const addActions = [
+    {
+      label: "Add description",
+      isOffered: Boolean(onUpdateField) && !showDescription,
+      run: () => startEditing("description", ""),
+    },
+    { label: "Add notes", isOffered: Boolean(onUpdateField) && !showNotes, run: () => startEditing("notes", "") },
+    { label: "Add label", isOffered: Boolean(onAddLabel) && !showLabels, run: () => setIsAddingLabel(true) },
+    {
+      label: "Set due date",
+      isOffered: Boolean(onUpdateDueDate) && !showSchedule,
+      run: () => setIsEditingDueDate(true),
+    },
+  ].filter((action) => action.isOffered);
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
@@ -305,7 +361,7 @@ export function IssueDetail({
 
   return (
     <Sheet open={open} onOpenChange={handleOpenChange}>
-      <SheetContent size="detail" surface="deep">
+      <SheetContent size="detail" surface="deep" {...{ [ISSUE_DETAIL_ATTRIBUTE]: "" }}>
         {/* Header */}
         <SheetHeader variant="detail">
           <Stack variant="panelHeader">
@@ -336,8 +392,16 @@ export function IssueDetail({
                   interaction="editable"
                   onClick={() => onUpdateField && startEditing("title", issue.title)}
                 >
-                  {issue.title}
-                  {onUpdateField && <Icon icon={Pencil} size="xs" />}
+                  {issue.title.slice(0, issue.title.lastIndexOf(" ") + 1)}
+                  {/* The last word and the pencil wrap together, so the icon never sits on a line of its own. */}
+                  <span className="whitespace-nowrap">
+                    {issue.title.slice(issue.title.lastIndexOf(" ") + 1)}
+                    {onUpdateField && (
+                      <span className="ml-2 inline-block align-baseline text-muted group-hover:text-accent">
+                        <Icon icon={Pencil} size="xs" />
+                      </span>
+                    )}
+                  </span>
                 </SheetTitle>
               )}
             </Stack>
@@ -425,6 +489,22 @@ export function IssueDetail({
               </Stack>
             </Stack>
 
+            <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+              <MetaItem term="Type">{issue.issue_type || "task"}</MetaItem>
+              <MetaItem term="Assignee">{assigneeLabel}</MetaItem>
+              <MetaItem term="Created" title={formatDate(issue.created_at)}>
+                {formatAge(issue.created_at)}
+              </MetaItem>
+              <MetaItem term="Updated" title={formatDate(issue.updated_at)}>
+                {formatAge(issue.updated_at)}
+              </MetaItem>
+              {issue.closed_at && (
+                <MetaItem term="Closed" title={formatDate(issue.closed_at)}>
+                  {formatAge(issue.closed_at)}
+                </MetaItem>
+              )}
+            </dl>
+
             {isDeleteConfirmationOpen && (
               <Panel role="alert" variant="destructive">
                 <Stack variant="settingsRow">
@@ -466,7 +546,7 @@ export function IssueDetail({
                     {issue.parent}
                   </Text>
                   <Text variant="body" wrap="truncate">
-                    Open parent issue
+                    {parentTitle ?? "Open parent issue"}
                   </Text>
                 </Button>
               </Stack>
@@ -538,8 +618,19 @@ export function IssueDetail({
               </Stack>
             )}
 
+            {addActions.length > 0 && (
+              <Stack variant="wrap">
+                {addActions.map((action) => (
+                  <Button key={action.label} onClick={action.run} variant="surface" size="xs">
+                    <Icon icon={Plus} size="xs" />
+                    {action.label}
+                  </Button>
+                ))}
+              </Stack>
+            )}
+
             {/* Description */}
-            {(issue.description || onUpdateField) && (
+            {showDescription && (
               <Stack as="section" variant="section">
                 <SectionHeading
                   action={
@@ -577,12 +668,8 @@ export function IssueDetail({
                       </Button>
                     </Stack>
                   </Stack>
-                ) : issue.description ? (
-                  <MarkdownContent content={issue.description} />
                 ) : (
-                  <Button onClick={() => startEditing("description", "")} variant="subtle" size="xs">
-                    + Add description
-                  </Button>
+                  <MarkdownContent content={issue.description} />
                 )}
               </Stack>
             )}
@@ -604,7 +691,7 @@ export function IssueDetail({
             )}
 
             {/* Notes */}
-            {(issue.notes || onUpdateField) && (
+            {showNotes && (
               <Stack as="section" variant="section">
                 <SectionHeading
                   action={
@@ -643,18 +730,14 @@ export function IssueDetail({
                       </Button>
                     </Stack>
                   </Stack>
-                ) : issue.notes ? (
-                  <MarkdownContent content={issue.notes} />
                 ) : (
-                  <Button onClick={() => startEditing("notes", "")} variant="subtle" size="xs">
-                    + Add notes
-                  </Button>
+                  <MarkdownContent content={issue.notes ?? ""} />
                 )}
               </Stack>
             )}
 
             {/* Labels */}
-            {(hasLabels || onAddLabel) && (
+            {showLabels && (
               <Stack as="section" variant="section">
                 <SectionHeading icon={Tag}>Labels</SectionHeading>
                 <Stack variant="wrap">
@@ -713,7 +796,7 @@ export function IssueDetail({
             )}
 
             {/* Due Date / Defer Until */}
-            {(hasDueDate || onUpdateDueDate) && (
+            {showSchedule && (
               <Stack as="section" variant="section">
                 <SectionHeading
                   icon={Calendar}
@@ -794,15 +877,6 @@ export function IssueDetail({
               </Stack>
             )}
 
-            {onLoadGitDiff && (
-              <IssueGitDiffPanel
-                diff={gitDiff}
-                isLoading={isLoadingGitDiff}
-                error={gitDiffError}
-                onLoad={onLoadGitDiff}
-              />
-            )}
-
             {/* Dependencies */}
             {hasDependencies && (
               <Stack as="section" variant="section">
@@ -866,6 +940,15 @@ export function IssueDetail({
               </Stack>
             )}
 
+            {onLoadGitDiff && (
+              <IssueGitDiffPanel
+                diff={gitDiff}
+                isLoading={isLoadingGitDiff}
+                error={gitDiffError}
+                onLoad={onLoadGitDiff}
+              />
+            )}
+
             {/* Events Timeline */}
             {hasEvents && (
               <Stack as="section" variant="section">
@@ -919,56 +1002,6 @@ export function IssueDetail({
                 </Stack>
               </Stack>
             )}
-
-            <Separator />
-
-            {/* Metadata */}
-            <Stack as="section" variant="spaciousSection">
-              <SectionHeading>Details</SectionHeading>
-
-              <Stack variant="fieldGrid">
-                <div>
-                  <Text variant="muted">Type</Text>
-                  <Text as="div" variant="monoSecondary">
-                    {issue.issue_type || "task"}
-                  </Text>
-                </div>
-                <div>
-                  <Text variant="muted">Assignee</Text>
-                  <Text as="div" variant="body">
-                    {assigneeLabel}
-                  </Text>
-                </div>
-                <div>
-                  <Text variant="muted">Created</Text>
-                  <Text as="div" variant="monoSecondary">
-                    {formatDate(issue.created_at)}
-                  </Text>
-                </div>
-                <div>
-                  <Text variant="muted">Updated</Text>
-                  <Text as="div" variant="monoSecondary">
-                    {formatDate(issue.updated_at)}
-                  </Text>
-                </div>
-                {issue.closed_at && (
-                  <div>
-                    <Text variant="muted">Closed</Text>
-                    <Text as="div" variant="monoSecondary">
-                      {formatDate(issue.closed_at)}
-                    </Text>
-                  </div>
-                )}
-              </Stack>
-            </Stack>
-
-            {/* Full ID */}
-            <Stack as="section" variant="section">
-              <SectionHeading>Issue ID</SectionHeading>
-              <Text as="code" variant="monoMuted">
-                {issue.id}
-              </Text>
-            </Stack>
           </Stack>
         </ScrollArea>
       </SheetContent>

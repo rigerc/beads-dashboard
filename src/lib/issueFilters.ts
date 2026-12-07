@@ -24,6 +24,7 @@ export function matchesStatusFilter(issue: ISsue, filter: StatusFilter, now: Dat
       return isOverdueIssue(issue, now);
     case "open":
     case "in_progress":
+    case "deferred":
     case "closed":
       return issue.status === filter;
   }

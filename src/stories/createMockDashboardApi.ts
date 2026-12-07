@@ -7,19 +7,71 @@ interface ICreateMockDashboardApiOptions {
   settings?: IProjectSettings;
 }
 
-interface IProjectStatsSummary {
-  total: number;
-  open: number;
-  ready: number;
-}
+type RestoreMockApi = () => void;
+type InstallMockApi = () => RestoreMockApi;
+type EditIssueExternally = (issueId: string, patch: Partial<ISsue>) => void;
 
 interface IMockDashboardApi {
-  install: () => () => void;
+  install: InstallMockApi;
+  /** Changes an issue behind the app's back and announces it as the server does. */
+  editIssueExternally: EditIssueExternally;
   getIssues: () => ISsue[];
   getProjectSettings: () => IProjectSettings;
 }
 
 type MockFetchInput = RequestInfo | URL;
+type SocketMessageListener = (event: MessageEvent<string>) => void;
+
+interface IWatchMessage {
+  projects: string[];
+}
+
+/** Stands in for the server's WebSocket so stories can push change messages. */
+class MockSocket {
+  readyState: number = WebSocket.CONNECTING;
+  /** The projects the app last said it is viewing. */
+  viewedProjects = new Set<string>();
+  onopen: RestoreMockApi | null = null;
+  onclose: RestoreMockApi | null = null;
+  onerror: RestoreMockApi | null = null;
+  onmessage: SocketMessageListener | null = null;
+
+  constructor() {
+    // The app attaches its handlers right after constructing the socket.
+    queueMicrotask(() => {
+      this.readyState = WebSocket.OPEN;
+      this.onopen?.();
+    });
+  }
+
+  send(data: string): void {
+    this.viewedProjects = new Set((JSON.parse(data) as IWatchMessage).projects);
+  }
+
+  receive(message: object): void {
+    this.onmessage?.(new MessageEvent("message", { data: JSON.stringify(message) }));
+  }
+
+  close(): void {
+    this.onclose?.();
+  }
+}
+
+// Query parameters and preferences the app keeps; stories must not inherit them from one another.
+const APP_PARAMS = ["view", "project", "status", "q", "label", "type", "sort", "layout", "issue", "issueProject"];
+const APP_STORAGE_KEYS = ["issueViewMode", "kanbanCollapsedColumns"];
+
+export function resetAppState(): void {
+  const url = new URL(window.location.href);
+  for (const name of APP_PARAMS) {
+    url.searchParams.delete(name);
+  }
+  window.history.replaceState(null, "", url);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  for (const key of APP_STORAGE_KEYS) {
+    window.localStorage.removeItem(key);
+  }
+}
 
 function createJsonResponse(body: unknown, status: number = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -39,39 +91,6 @@ function findLastUpdatedAt(issues: ISsue[], projectName: string): string | undef
     .filter((issue) => issue.project === projectName)
     .map((issue) => issue.updated_at)
     .reduce<string | undefined>((latest, updatedAt) => (latest === undefined || updatedAt > latest ? updatedAt : latest), undefined);
-}
-
-function computeStats(issues: ISsue[]) {
-  const open = issues.filter((issue) => issue.status === "open").length;
-  const inProgress = issues.filter((issue) => issue.status === "in_progress").length;
-  const closed = issues.filter((issue) => issue.status === "closed").length;
-  const blocked = issues.filter((issue) => issue.status === "blocked").length;
-  const overdue = issues.filter((issue) => issue.due_at && issue.status !== "closed" && new Date(issue.due_at) < new Date()).length;
-  const ready = issues.filter((issue) => issue.isReady).length;
-  const byProject = issues.reduce<Record<string, IProjectStatsSummary>>((projectStats, issue) => {
-    const projectName = issue.project ?? "unknown";
-    const currentProjectStats = projectStats[projectName] ?? { total: 0, open: 0, ready: 0 };
-    currentProjectStats.total += 1;
-    if (issue.status !== "closed") {
-      currentProjectStats.open += 1;
-    }
-    if (issue.isReady) {
-      currentProjectStats.ready += 1;
-    }
-    projectStats[projectName] = currentProjectStats;
-    return projectStats;
-  }, {});
-
-  return {
-    total: issues.length,
-    open,
-    in_progress: inProgress,
-    closed,
-    blocked,
-    ready,
-    overdue,
-    byProject,
-  };
 }
 
 function buildProjects(projectCatalog: IProject[], issues: ISsue[]): IProject[] {
@@ -154,6 +173,8 @@ export function createMockDashboardApi(options: ICreateMockDashboardApiOptions =
   const projectCatalog = structuredClone(options.projects ?? dashboardStoryFixtures.projects);
   let settings = structuredClone(options.settings ?? dashboardStoryFixtures.projectSettings);
 
+  const sockets = new Set<MockSocket>();
+
   async function handleRequest(input: MockFetchInput, init?: RequestInit): Promise<Response> {
     const url = getUrl(input);
     const method = getMethod(input, init);
@@ -169,10 +190,6 @@ export function createMockDashboardApi(options: ICreateMockDashboardApiOptions =
         ? issues.filter((issue) => issue.project === project)
         : issues;
       return createJsonResponse({ ok: true, issues: filteredIssues });
-    }
-
-    if (pathname === "/api/stats" && method === "GET") {
-      return createJsonResponse({ ok: true, stats: computeStats(issues) });
     }
 
     if (pathname === "/api/settings/projects" && method === "GET") {
@@ -377,6 +394,19 @@ export function createMockDashboardApi(options: ICreateMockDashboardApiOptions =
   return {
     install() {
       const originalFetch = window.fetch.bind(window);
+      const OriginalWebSocket = window.WebSocket;
+      // Only the app's own socket is replaced; Storybook keeps using real ones.
+      window.WebSocket = new Proxy(OriginalWebSocket, {
+        construct(target, args: ConstructorParameters<typeof WebSocket>) {
+          if (!String(args[0]).endsWith("/ws")) {
+            return new target(...args);
+          }
+
+          const socket = new MockSocket();
+          sockets.add(socket);
+          return socket;
+        },
+      });
       window.fetch = async (input: MockFetchInput, init?: RequestInit): Promise<Response> => {
         const pathname = getPathname(input);
         if (!pathname.startsWith("/api/")) {
@@ -388,7 +418,20 @@ export function createMockDashboardApi(options: ICreateMockDashboardApiOptions =
 
       return () => {
         window.fetch = originalFetch;
+        window.WebSocket = OriginalWebSocket;
       };
+    },
+    editIssueExternally(issueId, patch) {
+      const edited = issues.find((issue) => issue.id === issueId);
+      issues = issues.map((issue) =>
+        issue.id === issueId ? { ...issue, ...patch, updated_at: new Date().toISOString() } : issue,
+      );
+      // Like the server, only a viewed project's outside changes are announced.
+      sockets.forEach((socket) => {
+        if (edited?.project && socket.viewedProjects.has(edited.project)) {
+          socket.receive({ type: "project-changed", project: edited.project });
+        }
+      });
     },
     getIssues() {
       return structuredClone(issues);

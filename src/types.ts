@@ -123,24 +123,38 @@ export interface IProjectStats {
   byType: Record<string, number>;
 }
 
-export interface IAggregatedStats {
-  total: number;
-  open: number;
-  in_progress: number;
-  closed: number;
-  blocked: number;
-  ready: number;
-  overdue: number;
-  byProject: Record<string, { total: number; open: number; ready: number }>;
-}
-
 export interface ILabelCount {
   label: string;
   count: number;
 }
 
 export type ViewMode = "compact" | "comfortable" | "kanban";
-export type StatusFilter = "all" | "open" | "in_progress" | "closed" | "ready" | "blocked" | "overdue" | "epics";
+export type StatusFilter =
+  | "all"
+  | "open"
+  | "in_progress"
+  | "closed"
+  | "ready"
+  | "blocked"
+  | "deferred"
+  | "overdue"
+  | "epics";
+export type IssueSort = "default" | "updated" | "newest" | "oldest" | "due";
+/** Everything that narrows or orders the issue list. */
+export interface IIssueListFilters {
+  status: StatusFilter;
+  search: string;
+  /** An issue must carry every one of these. */
+  labels: string[];
+  /** An issue must have one of these types. */
+  types: string[];
+  sort: IssueSort;
+}
+/** Identifies one issue; IDs are only unique within a project. */
+export interface IIssueRef {
+  project: string;
+  id: string;
+}
 /** The status filters the dashboard counts and links to. */
 export type DashboardCountFilter = Extract<StatusFilter, "open" | "in_progress" | "ready" | "blocked" | "overdue">;
 /** Which page fills the main area. */

@@ -6,7 +6,6 @@ import type {
   ISsueEvent,
   IComment,
   IProjectStats,
-  IAggregatedStats,
   ILabelCount,
   IFetchIssuesParams,
   ICreateIssueData,
@@ -296,13 +295,6 @@ export async function fetchProjectStats(project: string): Promise<IProjectStats>
   const data: IApiResponse<IProjectStats> = await res.json();
   if (!data.ok) throw new Error(data.error || "Failed to fetch stats");
   return data.stats as IProjectStats;
-}
-
-export async function fetchAggregatedStats(): Promise<IAggregatedStats> {
-  const res = await fetch(`${apiBase}/stats`);
-  const data: IApiResponse<IAggregatedStats> = await res.json();
-  if (!data.ok) throw new Error(data.error || "Failed to fetch stats");
-  return data.stats as IAggregatedStats;
 }
 
 // ============================================================================

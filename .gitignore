@@ -38,6 +38,7 @@ dist-ssr
 
 # Local agent and dashboard state
 .tmp/
+.serena/
 .projects.json
 
 /.state/

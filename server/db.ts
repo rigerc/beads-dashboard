@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -674,6 +675,27 @@ export async function getProjectIssues(projectPath: string, options: IProjectIss
   }
 
   return applyPagination(sortIssues(payload.flatMap(normalizeIssue)), options);
+}
+
+export interface IProjectChangeSnapshot {
+  /** Differs after any change `bd list` reports: fields, labels, dependency or comment counts, removals. */
+  signature: string;
+  lastUpdatedAt?: string;
+}
+
+/** One uncached `bd list` of a project, condensed for change detection. */
+export async function getProjectChangeSnapshot(projectPath: string): Promise<IProjectChangeSnapshot> {
+  const stdout = await runCli(["list", "--json", "--all", "--no-pager", "--limit", "0"], projectPath, "bd list");
+  const payload = parseJsonPayload(stdout, "bd list");
+  if (!Array.isArray(payload)) {
+    throw new Error("bd list JSON was not an array");
+  }
+
+  const lastUpdatedAt = payload
+    .flatMap(normalizeIssue)
+    .map((issue) => issue.updated_at)
+    .sort((left, right) => Date.parse(right) - Date.parse(left))[0];
+  return { signature: createHash("sha1").update(JSON.stringify(payload)).digest("hex"), lastUpdatedAt };
 }
 
 export async function getAllIssues(projects: IProject[], options: IAllIssuesOptions = {}): Promise<IIssue[]> {

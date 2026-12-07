@@ -15,14 +15,16 @@ A web dashboard for [beads](https://github.com/steveyegge/beads), the local-firs
 - Built-in project manager for adding and persisting local project paths
 - Sidebar project sorting by name, most recent change or open-issue count, remembered per browser
 - Project icons discovered from each repo (favicons, `assets/icon.svg`, `<link rel="icon">` in `index.html`, …) using T3 Code's lookup order, with a coloured letter tile when none is found
-- Issue listing, details, statistics, labels, and edits routed through `bd`
-- List and Kanban views
+- Issue listing, details, labels, and edits routed through `bd`
+- Compact (default), comfortable and Kanban views; board columns collapse, and each card has a "Move to" menu for touch and keyboard
+- Search across ID, title, description, assignee and labels; status tabs, type and label filters; sort by priority, recent update, age or due date
+- Bookmarkable addresses: the view, project, filters, sort, layout and open issue survive a reload and work with Back and Forward
 - Epic support: child issues grouped under their epic, progress indicators, parent/child navigation, create child from an epic, and close an epic once every child is complete
 - Inline editing for titles, descriptions, notes, labels, and due dates
 - On-demand git branch/worktree diffs for ticket branches whose branch name or worktree path contains the issue ID
-- Statistics and project-level summaries
-- Keyboard shortcuts for common issue-navigation actions
-- WebSocket-based live refresh between the frontend and API server
+- Keyboard shortcuts for navigation, search and quick status changes; press `?` for the list
+- Failed changes are reported on screen, and a status changed with a number key can be undone
+- Live updates: changes made in the dashboard appear in every open browser, and changes made with `bd` in a terminal or by an agent appear for the project being viewed
 
 ## Requirements
 
@@ -63,13 +65,14 @@ development commands, that working directory is the dashboard repo root.
 If `.projects.json` does not exist yet, the API falls back to automatic discovery. In that mode it scans from
 `BEADS_ROOT`, or from the current working directory when `BEADS_ROOT` is unset.
 
-| Variable        | Description                                                                        | Default                                                                                   |
-| --------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `HOST`          | Interface for the API server and WebSocket server                                  | `0.0.0.0`                                                                                 |
-| `PORT`          | API server port                                                                    | `3001`                                                                                    |
-| `BEADS_ROOT`    | Optional root directory to scan for Beads projects when not using `.projects.json` | current working directory                                                                 |
-| `CORS_ORIGIN`   | Comma-separated extra browser origins (the server's own origin is always allowed)  | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173` |
-| `ALLOWED_HOSTS` | Comma-separated Vite dev-server host allowlist                                     | empty                                                                                     |
+| Variable                | Description                                                                                        | Default                                                                                   |
+| ----------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `HOST`                  | Interface for the API server and WebSocket server                                                  | `0.0.0.0`                                                                                 |
+| `PORT`                  | API server port                                                                                    | `3001`                                                                                    |
+| `BEADS_ROOT`            | Optional root directory to scan for Beads projects when not using `.projects.json`                 | current working directory                                                                 |
+| `CORS_ORIGIN`           | Comma-separated extra browser origins (the server's own origin is always allowed)                  | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173` |
+| `ALLOWED_HOSTS`         | Comma-separated Vite dev-server host allowlist                                                     | empty                                                                                     |
+| `LIVE_POLL_INTERVAL_MS` | How often the server checks each viewed project for outside changes (minimum `1000`, `0` disables) | `10000`                                                                                   |
 
 Optional automatic-discovery example:
 
@@ -97,6 +100,14 @@ To avoid spawning `bd` on every request, the server caches project-level data: t
 30 seconds, the most recently updated issue timestamp for 5 minutes, and `bd where` results for configured paths for
 5 minutes. Issue mutations refresh only the affected project; project-settings changes and forced refreshes clear the
 caches.
+
+To notice changes made outside the dashboard, the server polls only the projects being viewed: the one whose issue list
+is open, and the project of an issue open in the detail panel. For each it runs `bd list --json --all` every
+`LIVE_POLL_INTERVAL_MS` (10 seconds by default) and compares the output with the previous run; a newly viewed project is
+checked straight away. When the output differs, the server refreshes that project and tells connected browsers over
+`/ws`. Nothing is polled while no project is being viewed, so on **Dashboard** and **All Projects**, with no issue open,
+outside changes appear only after a refresh (`r`) or reload. Changes made in the dashboard are announced to every
+browser regardless. Set `LIVE_POLL_INTERVAL_MS` to `0` to turn outside-change detection off.
 
 ## Usage
 
@@ -132,6 +143,12 @@ Use **Manage Projects** in the UI to add one or more local Beads project paths. 
 The app opens on the **Dashboard**, which summarizes every project. Select a count to open **All Projects** with that
 status tab, an issue to open its detail panel, or a project card to open that project's issue list. Return to it from the
 **Dashboard** entry in the sidebar.
+
+The address bar follows what is on screen, so any view or issue can be reloaded, bookmarked or shared with anyone who
+can reach the same dashboard. Without a `layout` parameter, the list uses the layout last chosen in that browser.
+
+Press `?` (or use the keyboard button in the sidebar) for the shortcut list. `j`/`k` or the arrow keys walk the issues
+in the order shown, `/` searches, and with an issue open `1`–`5` set its status.
 
 From an issue detail panel, use **Load diff** under **Worktree / Branch Diff** to inspect git changes for that ticket.
 The dashboard looks for a local branch or linked git worktree whose name/path contains the issue ID, compares committed
@@ -191,10 +208,6 @@ menu sheet and the issue detail panel opens full width, so the dashboard is usab
 | `bun preview`             | Preview the frontend production build             |
 
 ## Screenshots
-
-### Statistics Panel
-
-![Statistics](docs/statistics.png)
 
 ### Issue Detail
 

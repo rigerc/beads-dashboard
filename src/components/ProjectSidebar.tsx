@@ -1,12 +1,11 @@
 import { useState, useCallback, useEffect, useMemo } from "react";
-import { Layers, LayoutDashboard, RefreshCw } from "lucide-react";
+import { Keyboard, Layers, LayoutDashboard, RefreshCw } from "lucide-react";
 import type { IProject } from "../types";
 import { Icon, Pill, SidebarIconTile, SidebarResizeHandle, SidebarShell, Stack, Text } from "@/components/ui/appPrimitives";
 import { ScrollArea } from "@/components/ui/ScrollArea";
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipPositioner } from "@/components/ui/Tooltip";
 import { Button } from "@/components/ui/Button";
 import { ThemeToggle } from "./ThemeToggle";
-import { StatsWidget } from "./StatsWidget";
 import { ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { ProjectSortMenu } from "./ProjectSortMenu";
 import { ProjectIcon } from "./ProjectIcon";
@@ -24,6 +23,8 @@ interface IProjectSidebarProps {
   onRefresh: () => void;
   onProjectsChanged: () => Promise<void>;
   isLoading?: boolean;
+  /** Opens the keyboard shortcut list; without it there is no button for it. */
+  onShowShortcuts?: () => void;
   /** "sidebar": resizable column (md and up). "sheet": plain content for the mobile navigation sheet. */
   layout?: "sidebar" | "sheet";
 }
@@ -38,6 +39,22 @@ function clampSidebarWidth(nextWidth: number): number {
   return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, nextWidth));
 }
 
+interface IOpenCountProps {
+  count?: number;
+}
+
+function OpenCount({ count }: IOpenCountProps) {
+  if (!count) {
+    return null;
+  }
+
+  return (
+    <Pill variant="count" title={`${count} open`}>
+      {count}
+    </Pill>
+  );
+}
+
 export function ProjectSidebar({
   projects,
   selectedProject,
@@ -47,6 +64,7 @@ export function ProjectSidebar({
   onRefresh,
   onProjectsChanged,
   isLoading,
+  onShowShortcuts,
   layout = "sidebar",
 }: IProjectSidebarProps) {
   const totalIssues = projects.reduce((sum, p) => sum + (p.issueCount || 0), 0);
@@ -127,6 +145,17 @@ export function ProjectSidebar({
             <Text variant="brand">Beads</Text>
           </Stack>
           <Stack variant="sidebarActions">
+            {onShowShortcuts && (
+              <Button
+                onClick={onShowShortcuts}
+                variant="toolbar"
+                size="toolbar"
+                aria-label="Keyboard shortcuts"
+                title="Keyboard shortcuts (?)"
+              >
+                <Icon icon={Keyboard} tone="secondary" />
+              </Button>
+            )}
             <ThemeToggle />
             <ProjectSettingsDialog onProjectsChanged={onProjectsChanged} />
             <Tooltip>
@@ -159,7 +188,6 @@ export function ProjectSidebar({
           <SidebarIconTile icon={LayoutDashboard} />
           <Stack variant="navTextBlock">
             <Text as="div" variant="navTitleStrong" wrap="truncate">Dashboard</Text>
-            <Text as="div" variant="monoMuted">Overview</Text>
           </Stack>
         </Button>
         <Button
@@ -172,8 +200,8 @@ export function ProjectSidebar({
           <SidebarIconTile icon={Layers} />
           <Stack variant="navTextBlock">
             <Text as="div" variant="navTitleStrong" wrap="truncate">All Projects</Text>
-            <Text as="div" variant="monoMuted">{totalIssues} open</Text>
           </Stack>
+          <OpenCount count={totalIssues} />
         </Button>
       </Stack>
 
@@ -197,27 +225,12 @@ export function ProjectSidebar({
               <ProjectIcon name={project.name} iconUrl={getProjectIconUrl(project)} />
               <Stack variant="navTextBlock">
                 <Text as="div" variant="navTitle" wrap="truncate">{project.name}</Text>
-                {project.issueCount !== undefined && project.issueCount > 0 && (
-                  <Text as="div" variant="monoMuted">{project.issueCount} open</Text>
-                )}
               </Stack>
-              {project.issueCount !== undefined && project.issueCount > 0 && (
-                <Pill variant="count">{project.issueCount}</Pill>
-              )}
+              <OpenCount count={project.issueCount} />
             </Button>
           ))}
         </Stack>
       </ScrollArea>
-
-      {/* Stats Widget */}
-      <Stack variant="sidebarStats">
-        <StatsWidget expanded={false} />
-      </Stack>
-
-      {/* Footer */}
-      <Stack variant="sidebarFooter">
-        <Text as="div" variant="monoMuted" align="center">{projects.length} projects</Text>
-      </Stack>
     </>
   );
 

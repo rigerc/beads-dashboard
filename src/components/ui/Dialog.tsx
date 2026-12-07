@@ -3,6 +3,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { cva, type VariantProps } from "class-variance-authority";
 import { XIcon } from "lucide-react";
 
+import { cn } from "@/lib/utils";
 import { buttonVariants } from "./buttonVariants";
 
 export function Dialog({ ...props }: DialogPrimitive.Root.Props) {
@@ -15,7 +16,7 @@ export function DialogTrigger({ variant, size, isActive, tone, ...props }: Dialo
   return (
     <DialogPrimitive.Trigger
       data-slot="dialog-trigger"
-      className={buttonVariants({ variant, size, isActive, tone })}
+      className={cn(buttonVariants({ variant, size, isActive, tone }))}
       {...props}
     />
   );

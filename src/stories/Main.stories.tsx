@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
 import { App } from "../App";
-import { createMockDashboardApi } from "./createMockDashboardApi";
+import { createMockDashboardApi, resetAppState } from "./createMockDashboardApi";
 
 const meta: Meta<typeof App> = {
   component: App,
@@ -19,6 +19,7 @@ const Default: Story = {
   play: async ({ canvasElement, mount }) => {
     const mockApi = createMockDashboardApi();
     const restoreFetch = mockApi.install();
+    resetAppState();
 
     try {
       await mount();
@@ -40,6 +41,7 @@ const Default: Story = {
 
       await userEvent.keyboard("/");
       await expect(search).toHaveFocus();
+      await userEvent.type(search, "reconnect failure");
 
       await userEvent.keyboard("{Escape}");
       await expect(search).not.toHaveFocus();
@@ -47,7 +49,8 @@ const Default: Story = {
       await userEvent.keyboard("{ArrowDown}");
       await userEvent.keyboard("{Enter}");
 
-      await expect(documentBody.getByRole("dialog", { name: /Investigate websocket reconnect failure/i })).toBeVisible();
+      const dialog = await documentBody.findByRole("dialog", { name: /Investigate websocket reconnect failure/i });
+      await waitFor(() => expect(dialog).toBeVisible());
 
       await userEvent.keyboard("d");
       await expect(documentBody.getByText("Delete this issue?")).toBeVisible();

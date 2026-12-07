@@ -1,11 +1,12 @@
 import type { JSX } from "react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import type {
-  AppView,
   IProject,
   ISsue,
   IssueGitDiff,
   IssueStatus,
+  IIssueListFilters,
+  IIssueRef,
   ICreateChildRequest,
   StatusFilter,
   ViewMode,
@@ -21,76 +22,150 @@ import {
   removeIssueLabel,
   fetchIssueGitDiff,
 } from "./lib/api";
+import { useAppLocation } from "./hooks/useAppLocation";
+import { useLiveUpdates, type ChangedProjects } from "./hooks/useLiveUpdates";
+import { useStoredValue } from "./hooks/useStoredValue";
+import { parseViewMode, type IAppLocation } from "./lib/appUrl";
+import { DEFAULT_ISSUE_FILTERS } from "./lib/issueListView";
+import { hasOpenLayer, isShortcutBlocked, isTextEntryTarget } from "./lib/keyboard";
+import { notifyError, notifyUndoable } from "./lib/toasts";
 import { Dashboard } from "./components/Dashboard";
 import { ProjectSidebar } from "./components/ProjectSidebar";
 import { IssueList } from "./components/IssueList";
 import { IssueDetail } from "./components/IssueDetail";
+import { ShortcutHelpDialog } from "./components/ShortcutHelpDialog";
 import { Sheet, SheetContent } from "./components/ui/Sheet";
+import { Toaster } from "./components/ui/Toaster";
 import "./index.css";
 
 type EditableField = "title" | "description" | "notes";
 
-interface ILoadProjectsOptions {
+const VIEW_MODE_KEY = "issueViewMode";
+
+const STATUS_SHORTCUTS: Record<string, IssueStatus | undefined> = {
+  "1": "open",
+  "2": "in_progress",
+  "3": "closed",
+  "4": "blocked",
+  "5": "deferred",
+};
+
+const STATUS_NAMES: Record<IssueStatus, string> = {
+  open: "open",
+  in_progress: "in progress",
+  closed: "closed",
+  blocked: "blocked",
+  deferred: "deferred",
+};
+
+interface ILoadOptions {
+  /** Keep what is on screen: no loading state while the new data arrives. */
+  silent?: boolean;
+}
+
+interface ILoadProjectsOptions extends ILoadOptions {
   /** Ask the server to bypass its project-list cache. */
   refresh?: boolean;
 }
 
+type IssueAction = () => Promise<void>;
+type IssueSaver = (ref: IIssueRef) => Promise<void>;
+type IssuePatcher = (issue: ISsue) => Partial<ISsue>;
+
+function parseStoredViewMode(stored: string | null): ViewMode {
+  return parseViewMode(stored) ?? "compact";
+}
+
+function isSameIssue(issue: ISsue | null, ref: IIssueRef): boolean {
+  return issue?.id === ref.id && issue.project === ref.project;
+}
+
+function showIssueList(current: IAppLocation, project: string | null, status?: StatusFilter): IAppLocation {
+  // Arriving from the dashboard starts with clean filters. Moving between lists keeps them, apart from
+  // labels, which mostly belong to a single project.
+  const filters =
+    current.view === "dashboard" || status
+      ? { ...DEFAULT_ISSUE_FILTERS, status: status ?? "all" }
+      : { ...current.filters, labels: current.project === project ? current.filters.labels : [] };
+
+  return { ...current, view: "issues", project, filters };
+}
+
 export function App(): JSX.Element {
-  const [view, setView] = useState<AppView>("dashboard");
-  const [issuesStatusFilter, setIssuesStatusFilter] = useState<StatusFilter>("all");
-  const [issuesViewMode, setIssuesViewMode] = useState<ViewMode>("comfortable");
+  const { location, navigate, openIssue, closeIssue } = useAppLocation();
+  const { view, project: selectedProject, issue: issueRef } = location;
+  const [storedViewMode, storeViewMode] = useStoredValue(VIEW_MODE_KEY, parseStoredViewMode);
+  const viewMode = location.layout ?? storedViewMode;
   const [projects, setProjects] = useState<IProject[]>([]);
-  const [selectedProject, setSelectedProject] = useState<string | null>(null);
   const [issues, setIssues] = useState<ISsue[]>([]);
   /** Which project `issues` belongs to: null for all projects, undefined before the first load succeeds. */
   const [loadedIssuesProject, setLoadedIssuesProject] = useState<string | null | undefined>(undefined);
-  const [selectedIssue, setSelectedIssue] = useState<ISsue | null>(null);
+  /** The project of the last finished load, successful or not. */
+  const [settledIssuesProject, setSettledIssuesProject] = useState<string | null | undefined>(undefined);
+  const [loadedIssue, setLoadedIssue] = useState<ISsue | null>(null);
   const [isDeleteConfirmationOpen, setIsDeleteConfirmationOpen] = useState(false);
-  const [focusedIssueIndex, setFocusedIssueIndex] = useState<number>(-1);
   const [isLoadingProjects, setIsLoadingProjects] = useState(true);
   const [isLoadingIssues, setIsLoadingIssues] = useState(true);
   const [issueGitDiff, setIssueGitDiff] = useState<IssueGitDiff | null>(null);
   const [isLoadingIssueGitDiff, setIsLoadingIssueGitDiff] = useState(false);
   const [issueGitDiffError, setIssueGitDiffError] = useState<string | null>(null);
   const [isNavigationOpen, setIsNavigationOpen] = useState(false);
+  const [isShortcutHelpOpen, setIsShortcutHelpOpen] = useState(false);
   const [createChildRequest, setCreateChildRequest] = useState<ICreateChildRequest | null>(null);
-  // Read by loads started from older closures, so they fetch what is on screen now.
+  const selectedIssue = issueRef ? loadedIssue : null;
+  // Read by loads started from older closures, so they act on what is on screen now.
   const selectedProjectRef = useRef(selectedProject);
+  const issueRefRef = useRef(issueRef);
+  const issuesRef = useRef(issues);
   const latestIssuesRequestRef = useRef(0);
 
-  // Load projects
-  const loadProjects = useCallback(async (options: ILoadProjectsOptions = {}): Promise<IProject[]> => {
-    setIsLoadingProjects(true);
-    try {
-      const data = await fetchProjects(options.refresh);
-      setProjects(data);
-      setSelectedProject((currentSelectedProject) => {
-        if (!currentSelectedProject) {
-          return currentSelectedProject;
-        }
+  useEffect(() => {
+    selectedProjectRef.current = selectedProject;
+    issueRefRef.current = issueRef;
+    issuesRef.current = issues;
+  });
 
-        return data.some((project) => project.name === currentSelectedProject) ? currentSelectedProject : null;
-      });
-      setSelectedIssue((currentSelectedIssue) => {
-        if (!currentSelectedIssue?.project) {
-          return currentSelectedIssue;
-        }
+  // A bookmarked or open project can disappear from the settings.
+  const dropMissingProjects = useCallback(
+    (available: IProject[]): void => {
+      const names = new Set(available.map((project) => project.name));
+      navigate(
+        (current) => ({
+          ...current,
+          project: current.project && names.has(current.project) ? current.project : null,
+          issue: current.issue && names.has(current.issue.project) ? current.issue : null,
+        }),
+        { replace: true },
+      );
+    },
+    [navigate],
+  );
 
-        return data.some((project) => project.name === currentSelectedIssue.project) ? currentSelectedIssue : null;
-      });
-      return data;
-    } catch (error) {
-      console.error("Failed to load projects:", error);
-      return [];
-    } finally {
-      setIsLoadingProjects(false);
-    }
-  }, []);
+  const loadProjects = useCallback(
+    async ({ refresh, silent }: ILoadProjectsOptions = {}): Promise<void> => {
+      if (!silent) {
+        setIsLoadingProjects(true);
+      }
+      try {
+        const data = await fetchProjects(refresh);
+        setProjects(data);
+        dropMissingProjects(data);
+      } catch (error) {
+        notifyError("Couldn't load projects", error, { id: "load-projects" });
+      } finally {
+        setIsLoadingProjects(false);
+      }
+    },
+    [dropMissingProjects],
+  );
 
   // Load issues. Only the newest request is applied: a slower, older one may belong to another project.
-  const loadIssues = useCallback(async (projectName: string | null = selectedProjectRef.current): Promise<void> => {
+  const loadIssues = useCallback(async ({ silent }: ILoadOptions = {}): Promise<void> => {
+    const projectName = selectedProjectRef.current;
     const requestId = ++latestIssuesRequestRef.current;
-    setIsLoadingIssues(true);
+    if (!silent) {
+      setIsLoadingIssues(true);
+    }
     try {
       const data = await fetchIssues({
         project: projectName || "__ALL__",
@@ -100,13 +175,60 @@ export function App(): JSX.Element {
         setLoadedIssuesProject(projectName);
       }
     } catch (error) {
-      console.error("Failed to load issues:", error);
+      if (requestId === latestIssuesRequestRef.current) {
+        notifyError("Couldn't load issues", error, { id: "load-issues" });
+      }
     } finally {
       if (requestId === latestIssuesRequestRef.current) {
+        setSettledIssuesProject(projectName);
         setIsLoadingIssues(false);
       }
     }
   }, []);
+
+  /** Re-reads the issue in the detail panel after something changed it. */
+  const reloadOpenIssue = useCallback(async (): Promise<void> => {
+    const ref = issueRefRef.current;
+    if (!ref) return;
+
+    try {
+      const fullIssue = await fetchIssue(ref.project, ref.id, { includeRelated: true });
+      setLoadedIssue((current) => (isSameIssue(current, ref) ? { ...fullIssue, project: ref.project } : current));
+    } catch (error) {
+      if (error instanceof Error && error.message === "Issue not found" && issueRefRef.current?.id === ref.id) {
+        notifyError(`${ref.id} is no longer available`, error);
+        closeIssue();
+        return;
+      }
+
+      console.error("Failed to refresh issue:", error);
+    }
+  }, [closeIssue]);
+
+  const refreshAll = useCallback(
+    async (options: ILoadProjectsOptions = {}): Promise<void> => {
+      await Promise.all([loadProjects(options), loadIssues(options), reloadOpenIssue()]);
+    },
+    [loadIssues, loadProjects, reloadOpenIssue],
+  );
+
+  const handleLiveChange = useCallback(
+    (changed: ChangedProjects): void => {
+      const affects = (project: string | null | undefined) => !changed || !project || changed.has(project);
+      void loadProjects({ silent: true });
+      if (affects(selectedProjectRef.current)) {
+        void loadIssues({ silent: true });
+      }
+      if (affects(issueRefRef.current?.project)) {
+        void reloadOpenIssue();
+      }
+    },
+    [loadIssues, loadProjects, reloadOpenIssue],
+  );
+
+  // A project is being viewed when its issue list is open or one of its issues is in the detail panel.
+  const viewedProjects = [selectedProject, issueRef?.project].flatMap((name) => (name ? [name] : []));
+  useLiveUpdates(handleLiveChange, viewedProjects);
 
   // The sidebar's refresh button bypasses the server's 30 s project-list cache.
   // The dashboard summarizes issues too, so it reloads those with it.
@@ -114,36 +236,22 @@ export function App(): JSX.Element {
     void loadProjects({ refresh: true }).then(() => (view === "dashboard" ? loadIssues() : undefined));
   }, [loadIssues, loadProjects, view]);
 
-  const handleSelectProject = useCallback((project: string | null): void => {
-    // Re-selecting the current project starts no load, so it must not enter the loading state.
-    if (project !== selectedProjectRef.current) {
-      selectedProjectRef.current = project;
-      setIsLoadingIssues(true);
-      setSelectedProject(project);
-    }
-  }, []);
-
   const showIssues = useCallback(
-    (project: string | null, statusFilter: StatusFilter = "all"): void => {
-      setIssuesStatusFilter(statusFilter);
-      setFocusedIssueIndex(-1);
-      setView("issues");
-      handleSelectProject(project);
+    (project: string | null): void => {
+      navigate((current) => showIssueList(current, project));
     },
-    [handleSelectProject],
+    [navigate],
   );
 
   const handleShowDashboard = useCallback((): void => {
-    setFocusedIssueIndex(-1);
-    setView("dashboard");
-    handleSelectProject(null);
-  }, [handleSelectProject]);
+    navigate((current) => ({ ...current, view: "dashboard", project: null }));
+  }, [navigate]);
 
   const handleShowAllIssues = useCallback(
-    (statusFilter: StatusFilter): void => {
-      showIssues(null, statusFilter);
+    (status: StatusFilter): void => {
+      navigate((current) => showIssueList(current, null, status));
     },
-    [showIssues],
+    [navigate],
   );
 
   // Navigating from the mobile navigation sheet also closes it.
@@ -160,150 +268,174 @@ export function App(): JSX.Element {
     setIsNavigationOpen(false);
   }, [handleShowDashboard]);
 
+  const handleFiltersChange = useCallback(
+    (filters: IIssueListFilters): void => {
+      navigate((current) => ({ ...current, filters }), { replace: true });
+    },
+    [navigate],
+  );
+
+  const handleViewModeChange = useCallback(
+    (nextViewMode: ViewMode): void => {
+      storeViewMode(nextViewMode);
+      navigate((current) => ({ ...current, layout: nextViewMode }), { replace: true });
+    },
+    [navigate, storeViewMode],
+  );
+
   // Initial load
   useEffect(() => {
-    let isCancelled = false;
-
-    async function loadInitialProjects(): Promise<void> {
-      setIsLoadingProjects(true);
-
-      try {
-        const data = await fetchProjects();
-
-        if (isCancelled) {
-          return;
-        }
-
-        setProjects(data);
-        setSelectedProject((currentSelectedProject) => {
-          if (!currentSelectedProject) {
-            return currentSelectedProject;
-          }
-
-          return data.some((project) => project.name === currentSelectedProject) ? currentSelectedProject : null;
-        });
-        setSelectedIssue((currentSelectedIssue) => {
-          if (!currentSelectedIssue?.project) {
-            return currentSelectedIssue;
-          }
-
-          return data.some((project) => project.name === currentSelectedIssue.project) ? currentSelectedIssue : null;
-        });
-      } catch (error) {
-        if (!isCancelled) {
-          console.error("Failed to load projects:", error);
-        }
-      } finally {
-        if (!isCancelled) {
-          setIsLoadingProjects(false);
-        }
-      }
-    }
-
-    void loadInitialProjects();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, []);
+    void loadProjects();
+  }, [loadProjects]);
 
   // Load issues when project changes
   useEffect(() => {
     selectedProjectRef.current = selectedProject;
-    void loadIssues(selectedProject);
+    void loadIssues();
   }, [selectedProject, loadIssues]);
 
-  const handleProjectsChanged = useCallback(async (): Promise<void> => {
-    const nextProjects = await loadProjects();
-    const nextSelectedProject =
-      selectedProject && nextProjects.some((project) => project.name === selectedProject) ? selectedProject : null;
-
-    await loadIssues(nextSelectedProject);
-  }, [loadIssues, loadProjects, selectedProject]);
-
-  // Handle issue selection
-  const handleSelectIssue = useCallback(async (issue: ISsue) => {
-    // Fetch full issue details with related data
-    try {
-      const fullIssue = await fetchIssue(issue.project!, issue.id, { includeRelated: true });
-      setSelectedIssue({ ...fullIssue, project: issue.project });
-    } catch (error) {
-      console.error("Failed to load issue:", error);
-      setSelectedIssue(issue);
-    }
-  }, []);
-
-  const handleIssueCreated = useCallback(async () => {
-    await Promise.all([loadIssues(), loadProjects()]);
-
-    // A newly created child changes the open epic's progress and child list.
-    if (!selectedIssue?.project) {
+  // The address names the open issue; fetch its details, related records included.
+  const issueRefId = issueRef?.id;
+  const issueRefProject = issueRef?.project;
+  useEffect(() => {
+    if (!issueRefId || !issueRefProject) {
+      setLoadedIssue(null);
       return;
     }
 
-    try {
-      const fullIssue = await fetchIssue(selectedIssue.project, selectedIssue.id, { includeRelated: true });
-      setSelectedIssue({ ...fullIssue, project: selectedIssue.project });
-    } catch (error) {
-      console.error("Failed to refresh issue after create:", error);
-    }
-  }, [loadIssues, loadProjects, selectedIssue]);
+    const ref: IIssueRef = { id: issueRefId, project: issueRefProject };
+    let isCancelled = false;
 
-  // Handle selecting a linked issue (from dependencies)
-  const handleSelectLinkedIssue = async (issueId: string) => {
-    // Find the project for this issue
-    const issueInList = issues.find((i) => i.id === issueId);
-    const project = issueInList?.project || selectedProject;
-    if (!project) return;
-
-    try {
-      const fullIssue = await fetchIssue(project, issueId, { includeRelated: true });
-      setSelectedIssue({ ...fullIssue, project });
-    } catch (error) {
-      console.error("Failed to load linked issue:", error);
-    }
-  };
-
-  // Handle status update
-  const handleUpdateStatus = useCallback(
-    async (status: IssueStatus) => {
-      if (!selectedIssue?.project) return;
+    async function loadOpenedIssue(): Promise<void> {
       try {
-        await updateIssue(selectedIssue.project, selectedIssue.id, { status });
-        setSelectedIssue((prev) => (prev ? { ...prev, status } : null));
-        loadIssues();
-        loadProjects();
+        const fullIssue = await fetchIssue(ref.project, ref.id, { includeRelated: true });
+        if (!isCancelled) {
+          setLoadedIssue({ ...fullIssue, project: ref.project });
+        }
       } catch (error) {
-        console.error("Failed to update status:", error);
+        if (isCancelled) return;
+
+        const listed = issuesRef.current.find((candidate) => isSameIssue(candidate, ref));
+        notifyError(`Couldn't load details for ${ref.id}`, error);
+        if (listed) {
+          setLoadedIssue(listed);
+        } else {
+          closeIssue();
+        }
       }
+    }
+
+    void loadOpenedIssue();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [closeIssue, issueRefId, issueRefProject]);
+
+  const handleProjectsChanged = useCallback(async (): Promise<void> => {
+    await loadProjects();
+    await loadIssues();
+  }, [loadIssues, loadProjects]);
+
+  // Handle issue selection
+  const handleSelectIssue = useCallback(
+    (issue: ISsue): void => {
+      openIssue({ id: issue.id, project: issue.project! });
     },
-    [selectedIssue, loadIssues, loadProjects],
+    [openIssue],
   );
 
-  // Handle priority update
-  const handleUpdatePriority = async (priority: number) => {
-    if (!selectedIssue?.project) return;
-    try {
-      await updateIssue(selectedIssue.project, selectedIssue.id, { priority });
-      setSelectedIssue((prev) => (prev ? { ...prev, priority } : null));
-      loadIssues();
-    } catch (error) {
-      console.error("Failed to update priority:", error);
-    }
+  const handleIssueCreated = useCallback(async () => {
+    // A newly created child changes the open epic's progress and child list.
+    await refreshAll();
+  }, [refreshAll]);
+
+  // Handle selecting a linked issue (from dependencies)
+  const handleSelectLinkedIssue = (issueId: string) => {
+    const project = selectedIssue?.project ?? selectedProject;
+    if (!project) return;
+
+    openIssue({ id: issueId, project });
   };
 
-  // Handle field update (title, description, notes)
-  const handleUpdateField = async (field: EditableField, value: string) => {
-    if (!selectedIssue?.project) return;
+  const patchLoadedIssue = useCallback((ref: IIssueRef, patch: IssuePatcher): void => {
+    setLoadedIssue((current) => (current && isSameIssue(current, ref) ? { ...current, ...patch(current) } : current));
+  }, []);
+
+  /** Runs a change and reports a failure; with `canRetry`, the report offers to run it again. */
+  const runChange = useCallback(async function run(
+    failureTitle: string,
+    change: IssueAction,
+    canRetry = false,
+  ): Promise<void> {
     try {
-      await updateIssue(selectedIssue.project, selectedIssue.id, { [field]: value });
-      setSelectedIssue((prev) => (prev ? { ...prev, [field]: value } : null));
-      if (field === "title") {
-        loadIssues();
-      }
+      await change();
     } catch (error) {
-      console.error(`Failed to update ${field}:`, error);
+      notifyError(failureTitle, error, { onRetry: canRetry ? () => void run(failureTitle, change, true) : undefined });
     }
+  }, []);
+
+  const changeStatus = useCallback(
+    (ref: IIssueRef, status: IssueStatus, previousStatus?: IssueStatus): Promise<void> =>
+      runChange(`Couldn't change the status of ${ref.id}`, async () => {
+        await updateIssue(ref.project, ref.id, { status });
+        patchLoadedIssue(ref, () => ({ status }));
+        void loadIssues({ silent: true });
+        void loadProjects({ silent: true });
+        if (previousStatus) {
+          notifyUndoable(`${ref.id} marked ${STATUS_NAMES[status]}`, () => void changeStatus(ref, previousStatus));
+        }
+      }),
+    [loadIssues, loadProjects, patchLoadedIssue, runChange],
+  );
+
+  /** Applies a change to the issue in the detail panel. */
+  const changeSelectedIssue = useCallback(
+    (
+      description: string,
+      save: IssueSaver,
+      patch: IssuePatcher,
+      canRetry = false,
+    ): void => {
+      if (!selectedIssue?.project) return;
+      const ref: IIssueRef = { id: selectedIssue.id, project: selectedIssue.project };
+      void runChange(
+        `Couldn't ${description} ${ref.id}`,
+        async () => {
+          await save(ref);
+          patchLoadedIssue(ref, patch);
+          void loadIssues({ silent: true });
+        },
+        canRetry,
+      );
+    },
+    [loadIssues, patchLoadedIssue, runChange, selectedIssue],
+  );
+
+  const handleUpdateStatus = useCallback(
+    (status: IssueStatus): void => {
+      if (!selectedIssue?.project || selectedIssue.status === status) return;
+      void changeStatus({ id: selectedIssue.id, project: selectedIssue.project }, status);
+    },
+    [changeStatus, selectedIssue],
+  );
+
+  const handleUpdatePriority = (priority: number) => {
+    changeSelectedIssue(
+      "change the priority of",
+      (ref) => updateIssue(ref.project, ref.id, { priority }),
+      () => ({ priority }),
+    );
+  };
+
+  // Handle field update (title, description, notes). Retry keeps the typed text from being lost.
+  const handleUpdateField = (field: EditableField, value: string) => {
+    changeSelectedIssue(
+      `save the ${field} of`,
+      (ref) => updateIssue(ref.project, ref.id, { [field]: value }),
+      () => ({ [field]: value }),
+      true,
+    );
   };
 
   const handleRequestDelete = useCallback(() => {
@@ -330,62 +462,47 @@ export function App(): JSX.Element {
 
   const handleConfirmDelete = useCallback(async () => {
     if (!selectedIssue?.project) return;
-    try {
-      await deleteIssue(selectedIssue.project, selectedIssue.id);
+    const { id, project } = selectedIssue;
+    await runChange(`Couldn't delete ${id}`, async () => {
+      await deleteIssue(project, id);
       setIsDeleteConfirmationOpen(false);
-      setSelectedIssue(null);
+      closeIssue();
       await Promise.all([loadIssues(), loadProjects()]);
-    } catch (error) {
-      console.error("Failed to delete issue:", error);
-    }
-  }, [selectedIssue, loadIssues, loadProjects]);
+    });
+  }, [selectedIssue, closeIssue, loadIssues, loadProjects, runChange]);
 
   // Handle pin toggle
-  const handleTogglePin = useCallback(async () => {
-    if (!selectedIssue?.project) return;
-    try {
-      await toggleIssuePin(selectedIssue.project, selectedIssue.id);
-      setSelectedIssue((prev) => (prev ? { ...prev, pinned: prev.pinned ? 0 : 1 } : null));
-      loadIssues();
-    } catch (error) {
-      console.error("Failed to toggle pin:", error);
-    }
-  }, [selectedIssue, loadIssues]);
+  const handleTogglePin = useCallback(() => {
+    changeSelectedIssue(
+      "pin or unpin",
+      (ref) => toggleIssuePin(ref.project, ref.id),
+      (issue) => ({ pinned: issue.pinned ? 0 : 1 }),
+    );
+  }, [changeSelectedIssue]);
 
-  // Handle adding label
-  const handleAddLabel = async (label: string) => {
-    if (!selectedIssue?.project) return;
-    try {
-      await addIssueLabel(selectedIssue.project, selectedIssue.id, label);
-      setSelectedIssue((prev) => (prev ? { ...prev, labels: [...(prev.labels || []), label] } : null));
-      loadIssues();
-    } catch (error) {
-      console.error("Failed to add label:", error);
-    }
+  const handleAddLabel = (label: string) => {
+    changeSelectedIssue(
+      `add the label "${label}" to`,
+      (ref) => addIssueLabel(ref.project, ref.id, label),
+      (issue) => ({ labels: [...(issue.labels || []), label] }),
+      true,
+    );
   };
 
-  // Handle removing label
-  const handleRemoveLabel = async (label: string) => {
-    if (!selectedIssue?.project) return;
-    try {
-      await removeIssueLabel(selectedIssue.project, selectedIssue.id, label);
-      setSelectedIssue((prev) => (prev ? { ...prev, labels: (prev.labels || []).filter((l) => l !== label) } : null));
-      loadIssues();
-    } catch (error) {
-      console.error("Failed to remove label:", error);
-    }
+  const handleRemoveLabel = (label: string) => {
+    changeSelectedIssue(
+      `remove the label "${label}" from`,
+      (ref) => removeIssueLabel(ref.project, ref.id, label),
+      (issue) => ({ labels: (issue.labels || []).filter((candidate) => candidate !== label) }),
+    );
   };
 
-  // Handle due date update
-  const handleUpdateDueDate = async (dueDate: string | null) => {
-    if (!selectedIssue?.project) return;
-    try {
-      await updateIssue(selectedIssue.project, selectedIssue.id, { due_at: dueDate });
-      setSelectedIssue((prev) => (prev ? { ...prev, due_at: dueDate } : null));
-      loadIssues();
-    } catch (error) {
-      console.error("Failed to update due date:", error);
-    }
+  const handleUpdateDueDate = (dueDate: string | null) => {
+    changeSelectedIssue(
+      "change the due date of",
+      (ref) => updateIssue(ref.project, ref.id, { due_at: dueDate }),
+      () => ({ due_at: dueDate }),
+    );
   };
 
   const handleLoadIssueGitDiff = useCallback(async (): Promise<void> => {
@@ -405,16 +522,10 @@ export function App(): JSX.Element {
     }
   }, [selectedIssue]);
 
-  // Handle moving issue (Kanban drag and drop)
-  const handleMoveIssue = async (issue: ISsue, newStatus: IssueStatus) => {
+  // Handle moving issue (board drag and drop, or a card's "Move to" menu)
+  const handleMoveIssue = (issue: ISsue, status: IssueStatus) => {
     if (!issue.project) return;
-    try {
-      await updateIssue(issue.project, issue.id, { status: newStatus });
-      loadIssues();
-      loadProjects();
-    } catch (error) {
-      console.error("Failed to move issue:", error);
-    }
+    void changeStatus({ id: issue.id, project: issue.project }, status);
   };
 
   useEffect(() => {
@@ -424,160 +535,107 @@ export function App(): JSX.Element {
     setIsLoadingIssueGitDiff(false);
   }, [selectedIssue?.id, selectedIssue?.project]);
 
-  // Keyboard shortcuts
+  // Keyboard shortcuts. The issue list handles its own navigation keys, and open dialogs handle Escape.
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Skip if typing in an input
-      const target = e.target as HTMLElement;
-      if (target.tagName === "INPUT" || target.tagName === "TEXTAREA") {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (isTextEntryTarget(event)) {
         // Allow Escape to blur inputs
-        if (e.key === "Escape") {
-          target.blur();
+        if (event.key === "Escape" && event.target instanceof HTMLElement) {
+          event.target.blur();
         }
         return;
       }
 
-      // Focus search on /
-      if (e.key === "/" && !e.ctrlKey && !e.metaKey) {
-        const searchInput = document.querySelector('input[placeholder="Search issues..."]') as HTMLInputElement;
+      if (isShortcutBlocked(event)) {
+        return;
+      }
+
+      if (event.key === "?" && !hasOpenLayer()) {
+        event.preventDefault();
+        setIsShortcutHelpOpen(true);
+        return;
+      }
+
+      if (event.key === "/" && !hasOpenLayer()) {
+        const searchInput = document.querySelector<HTMLInputElement>("[data-search-input]");
         if (searchInput) {
-          e.preventDefault();
+          event.preventDefault();
           searchInput.focus();
         }
         return;
       }
 
-      // Close delete confirmation/detail on Escape
-      if (e.key === "Escape") {
-        if (isDeleteConfirmationOpen) {
-          setIsDeleteConfirmationOpen(false);
-        } else if (selectedIssue) {
-          setSelectedIssue(null);
-        } else if (focusedIssueIndex >= 0) {
-          setFocusedIssueIndex(-1);
-        }
-        return;
-      }
-
-      // The list shortcuts act on rows the dashboard does not show; arrows keep scrolling there.
-      const hasIssueList = view === "issues";
-
-      // Navigation: j = down, k = up
-      if (hasIssueList && (e.key === "j" || e.key === "ArrowDown")) {
-        e.preventDefault();
-        setFocusedIssueIndex((prev) => Math.min(prev + 1, issues.length - 1));
-        return;
-      }
-
-      if (hasIssueList && (e.key === "k" || e.key === "ArrowUp")) {
-        e.preventDefault();
-        setFocusedIssueIndex((prev) => Math.max(prev - 1, 0));
-        return;
-      }
-
-      // Open issue with Enter or o
-      if (hasIssueList && (e.key === "Enter" || e.key === "o") && focusedIssueIndex >= 0 && !selectedIssue) {
-        e.preventDefault();
-        const issue = issues[focusedIssueIndex];
-        if (issue) {
-          handleSelectIssue(issue);
-        }
-        return;
-      }
-
-      // Quick status changes when detail panel is open
       if (selectedIssue) {
-        // 1 = open, 2 = in_progress, 3 = closed, 4 = blocked, 5 = deferred
-        if (e.key === "1") {
-          handleUpdateStatus("open");
-          return;
-        }
-        if (e.key === "2") {
-          handleUpdateStatus("in_progress");
-          return;
-        }
-        if (e.key === "3") {
-          handleUpdateStatus("closed");
-          return;
-        }
-        if (e.key === "4") {
-          handleUpdateStatus("blocked");
-          return;
-        }
-        if (e.key === "5") {
-          handleUpdateStatus("deferred");
+        const status = STATUS_SHORTCUTS[event.key];
+        if (status) {
+          if (selectedIssue.project && selectedIssue.status !== status) {
+            // A single key press is easy to make by accident, so these can be undone.
+            void changeStatus({ id: selectedIssue.id, project: selectedIssue.project }, status, selectedIssue.status);
+          }
           return;
         }
 
         // p = toggle pin
-        if (e.key === "p") {
+        if (event.key === "p") {
           handleTogglePin();
           return;
         }
 
         // d = request delete confirmation
-        if (e.key === "d") {
-          e.preventDefault();
+        if (event.key === "d") {
+          event.preventDefault();
           handleRequestDelete();
           return;
         }
       }
 
       // r = refresh
-      if (e.key === "r") {
-        e.preventDefault();
-        loadIssues();
-        loadProjects();
-        return;
+      if (event.key === "r") {
+        event.preventDefault();
+        void refreshAll();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [
-    issues,
-    focusedIssueIndex,
-    selectedIssue,
-    handleSelectIssue,
-    handleUpdateStatus,
-    handleTogglePin,
-    handleRequestDelete,
-    isDeleteConfirmationOpen,
-    loadIssues,
-    loadProjects,
-    view,
-  ]);
+  }, [selectedIssue, changeStatus, handleTogglePin, handleRequestDelete, refreshAll]);
 
   // A project list refresh keeps the current numbers on screen; only a missing all-project load blanks them.
   const hasAllIssues = loadedIssuesProject === null;
   const isDashboardLoading =
     (isLoadingProjects && projects.length === 0) || (isLoadingIssues && !hasAllIssues);
+  // Never show one project's issues under another's name while the new ones are on their way.
+  const isListLoading = isLoadingIssues || settledIssuesProject !== selectedProject;
+  const listIssues = loadedIssuesProject === selectedProject ? issues : [];
+  const parentTitle = selectedIssue?.parent
+    ? issues.find((issue) => issue.id === selectedIssue.parent && issue.project === selectedIssue.project)?.title
+    : undefined;
+
+  const sidebarProps = {
+    projects,
+    selectedProject,
+    isDashboardActive: view === "dashboard",
+    onRefresh: handleRefreshProjects,
+    onProjectsChanged: handleProjectsChanged,
+    isLoading: isLoadingProjects,
+  };
 
   return (
     <div className="flex h-dvh overflow-hidden bg-void" data-testid="App">
       <ProjectSidebar
-        projects={projects}
-        selectedProject={selectedProject}
+        {...sidebarProps}
         onSelectProject={showIssues}
-        isDashboardActive={view === "dashboard"}
         onShowDashboard={handleShowDashboard}
-        onRefresh={handleRefreshProjects}
-        onProjectsChanged={handleProjectsChanged}
-        isLoading={isLoadingProjects}
+        onShowShortcuts={() => setIsShortcutHelpOpen(true)}
       />
       {/* Below the md breakpoint the sidebar is hidden; projects open in this sheet instead. */}
       <Sheet open={isNavigationOpen} onOpenChange={setIsNavigationOpen}>
         <SheetContent side="left" surface="deep" aria-label="Projects">
           <ProjectSidebar
+            {...sidebarProps}
             layout="sheet"
-            projects={projects}
-            selectedProject={selectedProject}
             onSelectProject={handleSelectProjectFromSheet}
-            isDashboardActive={view === "dashboard"}
             onShowDashboard={handleShowDashboardFromSheet}
-            onRefresh={handleRefreshProjects}
-            onProjectsChanged={handleProjectsChanged}
-            isLoading={isLoadingProjects}
           />
         </SheetContent>
       </Sheet>
@@ -595,19 +653,19 @@ export function App(): JSX.Element {
         />
       ) : (
         <IssueList
-          issues={issues}
+          issues={listIssues}
           selectedProject={selectedProject}
           onSelectIssue={handleSelectIssue}
           onMoveIssue={handleMoveIssue}
-          isLoading={isLoadingIssues}
+          isLoading={isListLoading}
           onOpenNavigation={() => setIsNavigationOpen(true)}
-          focusedIndex={focusedIssueIndex}
           projects={projects}
           createChildRequest={createChildRequest}
           onCreateChildHandled={handleCreateChildHandled}
-          initialStatusFilter={issuesStatusFilter}
-          initialViewMode={issuesViewMode}
-          onViewModeChange={setIssuesViewMode}
+          filters={location.filters}
+          onFiltersChange={handleFiltersChange}
+          viewMode={viewMode}
+          onViewModeChange={handleViewModeChange}
           onIssueCreated={() => {
             void handleIssueCreated();
           }}
@@ -616,7 +674,7 @@ export function App(): JSX.Element {
       <IssueDetail
         issue={selectedIssue}
         open={!!selectedIssue}
-        onClose={() => setSelectedIssue(null)}
+        onClose={closeIssue}
         onUpdateStatus={handleUpdateStatus}
         onUpdatePriority={handleUpdatePriority}
         onUpdateField={handleUpdateField}
@@ -634,9 +692,10 @@ export function App(): JSX.Element {
         isLoadingGitDiff={isLoadingIssueGitDiff}
         gitDiffError={issueGitDiffError}
         onLoadGitDiff={handleLoadIssueGitDiff}
+        parentTitle={parentTitle}
       />
+      <ShortcutHelpDialog open={isShortcutHelpOpen} onOpenChange={setIsShortcutHelpOpen} />
+      <Toaster />
     </div>
   );
 }
-
-// export default App;

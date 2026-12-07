@@ -46,7 +46,8 @@ export const NoneAssignee: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    await expect(canvas.getByText("Unassigned")).toBeVisible();
+    // Unassigned rows say nothing about an assignee.
+    await expect(canvas.queryByText("Unassigned")).not.toBeInTheDocument();
     await expect(canvas.queryByText("none")).not.toBeInTheDocument();
   },
 };

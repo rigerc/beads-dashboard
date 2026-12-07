@@ -134,7 +134,7 @@ export function CreateIssueDialog({
     >
       <DialogTrigger variant="default" size="default">
         <Plus data-icon="inline-start" />
-        New Issue
+        <span className="sr-only sm:not-sr-only">New Issue</span>
       </DialogTrigger>
       <DialogContent size="form" surface="deep">
         <DialogHeader>

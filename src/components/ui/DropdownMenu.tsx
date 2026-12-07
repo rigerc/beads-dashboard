@@ -27,7 +27,7 @@ export function DropdownMenuTrigger({
   return (
     <MenuPrimitive.Trigger
       data-slot="dropdown-menu-trigger"
-      className={buttonVariants({ variant, size, isActive, tone })}
+      className={cn(buttonVariants({ variant, size, isActive, tone }))}
       {...props}
     />
   );

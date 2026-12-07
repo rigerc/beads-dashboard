@@ -35,6 +35,7 @@ import {
   updateIssueDueDate,
   addIssueLabel,
   removeIssueLabel,
+  getProjectChangeSnapshot,
   type IIssue,
   type IProject,
   type IStatusSummary,
@@ -53,6 +54,7 @@ import { getIssueFromBeadsCli } from "./getIssueFromBeadsCli";
 import { getIssueGitDiff } from "./gitDiff";
 import { getServableProjectIcon } from "./projectIcons";
 import { RefreshableLoader } from "./cache";
+import { parseWatchMessage, ProjectChangeMonitor, resolveLivePollInterval } from "./changeMonitor";
 
 export const app = express();
 const HOST = process.env.HOST || "0.0.0.0";
@@ -811,6 +813,33 @@ const wss = new WebSocketServer({ server, path: "/ws" });
 
 const clients = new Set<WebSocket>();
 
+// When each project was last changed, as seen by the latest poll.
+const polledLastUpdatedAt = new Map<string, string | undefined>();
+
+// Mutations made here are broadcast directly; polling catches the ones made with `bd` elsewhere.
+const changeMonitor = new ProjectChangeMonitor<IProject>({
+  intervalMs: resolveLivePollInterval(process.env.LIVE_POLL_INTERVAL_MS),
+  listProjects: () => projectsCache,
+  readSignature: async (projectPath) => {
+    const snapshot = await getProjectChangeSnapshot(projectPath);
+    polledLastUpdatedAt.set(projectPath, snapshot.lastUpdatedAt);
+    return snapshot.signature;
+  },
+  onChange: async (project) => {
+    await refreshProjectAfterMutation(project);
+    const cachedProject = projectsCache.find((entry) => entry.path === project.path);
+    if (cachedProject) {
+      cachedProject.lastUpdatedAt = polledLastUpdatedAt.get(project.path);
+    }
+    broadcastUpdate({ type: "project-changed", project: project.name });
+  },
+});
+
+function removeClient(ws: WebSocket): void {
+  clients.delete(ws);
+  void changeMonitor.unwatch(ws);
+}
+
 wss.on("connection", (ws) => {
   clients.add(ws);
   console.log("WebSocket client connected");
@@ -818,14 +847,21 @@ wss.on("connection", (ws) => {
   // Send initial projects list
   ws.send(JSON.stringify({ type: "projects", projects: projectsCache }));
 
+  ws.on("message", (data) => {
+    const projectNames = parseWatchMessage(data.toString());
+    if (projectNames) {
+      void changeMonitor.watch(ws, projectNames);
+    }
+  });
+
   ws.on("close", () => {
-    clients.delete(ws);
+    removeClient(ws);
     console.log("WebSocket client disconnected");
   });
 
   ws.on("error", (error) => {
     console.error("WebSocket error:", error);
-    clients.delete(ws);
+    removeClient(ws);
   });
 });
 

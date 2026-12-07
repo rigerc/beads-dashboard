@@ -106,8 +106,6 @@ const textVariants = cva("", {
       projectValid: "text-xs text-[var(--color-status-closed)]",
       projectWarning: "text-xs text-[var(--color-priority-high)]",
       statHeader: "text-xs font-medium text-primary",
-      statValue: "text-lg font-bold text-primary",
-      statValueSuccess: "text-lg font-bold text-[var(--color-status-closed)]",
       statLabel: "text-[10px] text-muted uppercase tracking-wider",
       brand: "text-sm font-semibold",
       navTitle: "text-sm text-primary",
@@ -223,10 +221,6 @@ const stackVariants = cva("", {
       settingsActions: "flex gap-2",
       dialogScroll: "flex max-h-[420px] flex-col gap-3 overflow-y-auto pr-1",
       loadingLine: "flex items-center justify-center gap-2 py-12 text-sm text-muted",
-      statsBody: "flex flex-col gap-3 p-3 pt-0",
-      statsGrid: "grid grid-cols-2 gap-2",
-      statRow: "flex items-center gap-2 text-xs",
-      statCallout: "flex items-center gap-2",
       panelHeader: "flex items-center justify-between gap-3",
       sidebarHeader: "border-b border-border p-4",
       // Leaves room for the sheet's close button in the top-right corner.
@@ -238,36 +232,27 @@ const stackVariants = cva("", {
       sidebarTopNav: "px-2 pt-3",
       sidebarSectionLabel: "flex items-center justify-between py-1.5 pr-2 pl-4",
       sidebarProjectList: "flex flex-col gap-0.5 pb-4",
-      sidebarStats: "border-t border-border px-2 py-2",
-      sidebarFooter: "border-t border-border p-3",
       navTextBlock: "min-w-0 flex-1",
       priorityCompact: "flex h-4 items-center",
       priorityFull: "flex h-full items-stretch py-1",
-      issueIconTop: "pt-0.5",
       issueRowHeader: "flex items-center gap-2",
-      issueRowContent: "min-w-0 flex-1",
-      issueRowMeta: "flex shrink-0 flex-col items-end gap-1",
-      inlineChip: "inline-flex shrink-0 items-center gap-1 rounded bg-surface px-2 py-0.5 text-xs text-muted",
-      // Compact-row extras that crowd out the title on phones.
-      issueRowAssigneeCompact:
-        "hidden shrink-0 items-center gap-1 rounded bg-surface px-2 py-0.5 text-xs text-muted sm:inline-flex",
-      issueRowProjectCompact: "hidden shrink-0 sm:block",
       issueListHeader: "sticky top-0 z-10 border-b border-border bg-deep/50 backdrop-blur-sm",
       issueListHeaderContent: "px-4 py-3",
-      issueListTitle: "flex min-w-0 items-center gap-2",
-      issueListActions: "flex w-full flex-wrap items-center gap-2 md:w-auto md:flex-nowrap",
+      issueListTitle: "flex min-w-0 flex-1 items-center gap-2",
+      issueListToolbar: "flex flex-wrap items-center gap-2 px-4 py-2 md:py-3",
+      // Search and filters take their own line on phones and sit beside the title from md up.
+      issueListRefine: "order-last flex w-full items-center gap-2 md:order-none md:w-auto",
+      issueListSearch: "min-w-0 flex-1 md:flex-none",
+      activeFilterBar: "flex flex-wrap items-center gap-1.5 border-t border-border/50 px-4 py-2",
       mobileOnly: "md:hidden",
       viewToggle: "box-border flex h-9 items-stretch gap-0.5 rounded-md bg-surface p-0.5",
       statusTabs: "flex gap-1 overflow-x-auto px-4",
-      labelFilterBar: "flex items-center gap-2 overflow-x-auto border-t border-border/50 px-4 py-2",
-      labelFilterItems: "flex gap-1.5 *:shrink-0 md:flex-wrap",
-      kanbanViewport: "min-h-0 flex-1 snap-x snap-mandatory scroll-px-4 overflow-x-auto md:snap-none",
-      kanbanBoard: "flex h-full min-w-max gap-4 p-4",
-      kanbanColumnHeader: "flex items-center gap-2 border-b border-border p-3",
+      kanbanBoard: "flex h-full gap-4 p-4",
+      kanbanColumnHeader: "flex items-center gap-2 border-b border-border p-2 pl-3",
+      kanbanColumnRail: "flex flex-col items-center gap-3 py-2",
       kanbanColumnContent: "flex flex-col gap-2 p-2",
-      kanbanCardContent: "flex items-start gap-2",
       kanbanCardBody: "min-w-0 flex-1",
-      kanbanProject: "mt-2",
+      kanbanCardContent: "flex items-stretch gap-2",
       loadingState: "flex h-64 items-center justify-center",
       emptyState: "flex h-64 flex-col items-center justify-center text-center",
       contentPadded: "flex flex-col gap-6 p-4",
@@ -332,11 +317,7 @@ const panelVariants = cva("rounded-lg border", {
       dashedEmpty: "border-dashed border-border px-4 py-8 text-center text-sm text-muted",
       destructive: "border-destructive/30 bg-destructive/10 px-3 py-3 text-sm text-secondary",
       code: "border-border bg-void p-3 text-xs leading-relaxed text-secondary",
-      stat: "border-transparent bg-deep p-2",
       calloutSuccess: "border-transparent bg-[var(--color-status-closed)]/10 p-2",
-      calloutDanger: "border-transparent bg-destructive/10 p-2",
-      statsFrame: "overflow-hidden border-transparent bg-surface/30 p-0",
-      statsLoading: "border-transparent bg-surface/30 p-3",
       issueSectionHeader: "rounded-none border-x-0 border-t-0 border-border bg-surface/30 px-4 py-2",
       emptyIcon: "flex size-12 items-center justify-center rounded-full border-transparent bg-surface p-0",
     },
@@ -415,7 +396,8 @@ function AppPrimitivesPill({ children, title, variant = "default" }: IAppPrimiti
     "shrink-0 rounded bg-surface font-mono text-xs text-muted",
     variant === "default" && "px-2 py-0.5",
     variant === "compact" && "px-1.5 py-0.5",
-    variant === "count" && "flex size-5 items-center justify-center p-0 text-[10px] font-medium text-secondary",
+    variant === "count" &&
+      "flex h-5 min-w-5 items-center justify-center px-1 py-0 text-[10px] font-medium text-secondary",
   );
 
   return (
@@ -458,7 +440,7 @@ function priorityBarToneClass(priority: number): string {
     return "bg-[var(--color-priority-low)]";
   }
 
-  return "bg-muted";
+  return "bg-[var(--color-priority-backlog)]";
 }
 
 interface IAppPrimitivesStatusCountProps {
@@ -511,10 +493,12 @@ function AppPrimitivesSearchInput({
       <AppPrimitivesIcon icon={Search} tone="muted" placement="search" />
       <input
         type="text"
+        data-search-input=""
+        aria-label={placeholder}
         placeholder={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="h-9 w-full rounded-lg border border-border bg-surface pr-3 pl-9 text-sm transition-all placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent/50 focus:outline-none md:w-64"
+        className="h-9 w-full rounded-lg border border-border bg-surface pr-3 pl-9 text-sm transition-all placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent/50 focus:outline-none md:w-56"
       />
       {shortcutHint && (
         <span className="absolute top-1/2 right-3 hidden -translate-y-1/2 rounded-sm md:block border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted">
@@ -522,90 +506,6 @@ function AppPrimitivesSearchInput({
         </span>
       )}
     </div>
-  );
-}
-
-interface IAppPrimitivesStatCardProps {
-  value: number;
-  label: string;
-  tone?: "default" | "success";
-}
-
-function AppPrimitivesStatCard({ value, label, tone = "default" }: IAppPrimitivesStatCardProps): JSX.Element {
-  return (
-    <AppPrimitivesPanel variant="stat" testId="AppPrimitivesStatCard">
-      <AppPrimitivesText as="div" variant={tone === "success" ? "statValueSuccess" : "statValue"}>
-        {value}
-      </AppPrimitivesText>
-      <AppPrimitivesText as="div" variant="statLabel">
-        {label}
-      </AppPrimitivesText>
-    </AppPrimitivesPanel>
-  );
-}
-
-interface IAppPrimitivesStatRowProps {
-  icon: LucideIcon;
-  tone: IconTone;
-  label: string;
-  value: number;
-}
-
-function AppPrimitivesStatRow({ icon, tone, label, value }: IAppPrimitivesStatRowProps): JSX.Element {
-  return (
-    <AppPrimitivesStack variant="statRow" testId="AppPrimitivesStatRow">
-      <AppPrimitivesIcon icon={icon} size="xs" tone={tone} />
-      <AppPrimitivesText variant="body">{label}</AppPrimitivesText>
-      <AppPrimitivesText variant="monoMuted">{value}</AppPrimitivesText>
-    </AppPrimitivesStack>
-  );
-}
-
-interface IAppPrimitivesStatCalloutProps {
-  icon: LucideIcon;
-  tone: "success" | "danger";
-  title: string;
-  description: string;
-}
-
-function AppPrimitivesStatCallout({ icon, tone, title, description }: IAppPrimitivesStatCalloutProps): JSX.Element {
-  return (
-    <AppPrimitivesPanel
-      variant={tone === "success" ? "calloutSuccess" : "calloutDanger"}
-      testId="AppPrimitivesStatCallout"
-    >
-      <AppPrimitivesStack variant="statCallout">
-        <AppPrimitivesIcon icon={icon} tone={tone} />
-        <div>
-          <AppPrimitivesText as="div" variant={tone}>
-            {title}
-          </AppPrimitivesText>
-          <AppPrimitivesText as="div" variant="tinyMuted">
-            {description}
-          </AppPrimitivesText>
-        </div>
-      </AppPrimitivesStack>
-    </AppPrimitivesPanel>
-  );
-}
-
-interface IAppPrimitivesProjectStatRowProps {
-  project: string;
-  open: number;
-  total: number;
-}
-
-function AppPrimitivesProjectStatRow({ project, open, total }: IAppPrimitivesProjectStatRowProps): JSX.Element {
-  return (
-    <AppPrimitivesStack variant="statRow" testId="AppPrimitivesProjectStatRow">
-      <span className="size-2 rounded-full bg-accent/50" />
-      <AppPrimitivesText variant="body" wrap="truncate">
-        {project}
-      </AppPrimitivesText>
-      <AppPrimitivesText variant="monoMuted">
-        {open}/{total}
-      </AppPrimitivesText>
-    </AppPrimitivesStack>
   );
 }
 
@@ -732,6 +632,7 @@ function AppPrimitivesSidebarResizeHandle({
 interface IAppPrimitivesKanbanColumnProps {
   children: ReactNode;
   isDropTarget: boolean;
+  isCollapsed?: boolean;
   onDragOver: DragEventHandler<HTMLDivElement>;
   onDragLeave: () => void;
   onDrop: DragEventHandler<HTMLDivElement>;
@@ -740,6 +641,7 @@ interface IAppPrimitivesKanbanColumnProps {
 function AppPrimitivesKanbanColumn({
   children,
   isDropTarget,
+  isCollapsed = false,
   onDragOver,
   onDragLeave,
   onDrop,
@@ -748,7 +650,9 @@ function AppPrimitivesKanbanColumn({
     <div
       data-testid="AppPrimitivesKanbanColumn"
       className={cn(
-        "flex w-72 shrink-0 snap-start flex-col rounded-lg bg-surface/30 transition-all",
+        "flex shrink-0 snap-start flex-col rounded-lg bg-surface/30 transition-all",
+        // Expanded columns share the width from md up, and scroll sideways once they would get too narrow.
+        isCollapsed ? "w-11 items-center" : "w-72 md:w-auto md:min-w-52 md:flex-1 md:shrink md:basis-0",
         isDropTarget && "bg-accent/5 ring-2 ring-accent/50",
       )}
       onDragOver={onDragOver}
@@ -767,7 +671,6 @@ interface IAppPrimitivesKanbanIssueCardProps {
   isDragging: boolean;
   onDragStart: () => void;
   onDragEnd: () => void;
-  onClick: () => void;
 }
 
 function AppPrimitivesKanbanIssueCard({
@@ -777,7 +680,6 @@ function AppPrimitivesKanbanIssueCard({
   isDragging,
   onDragStart,
   onDragEnd,
-  onClick,
 }: IAppPrimitivesKanbanIssueCardProps): JSX.Element {
   return (
     <div
@@ -785,9 +687,8 @@ function AppPrimitivesKanbanIssueCard({
       draggable={draggable}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
-      onClick={onClick}
       className={cn(
-        "w-full cursor-pointer rounded-lg border border-transparent bg-deep p-3 text-left transition-colors hover:border-border hover:bg-elevated",
+        "relative w-full rounded-lg border border-transparent bg-deep text-left transition-colors hover:border-border hover:bg-elevated",
         isMovable && "cursor-grab active:cursor-grabbing",
         isDragging && "opacity-50",
       )}
@@ -815,16 +716,12 @@ export const AppPrimitives = Object.assign(
     Panel: AppPrimitivesPanel,
     Pill: AppPrimitivesPill,
     PriorityBar: AppPrimitivesPriorityBar,
-    ProjectStatRow: AppPrimitivesProjectStatRow,
     SearchInput: AppPrimitivesSearchInput,
     SectionHeading: AppPrimitivesSectionHeading,
     SidebarIconTile: AppPrimitivesSidebarIconTile,
     SidebarResizeHandle: AppPrimitivesSidebarResizeHandle,
     SidebarShell: AppPrimitivesSidebarShell,
     Stack: AppPrimitivesStack,
-    StatCallout: AppPrimitivesStatCallout,
-    StatCard: AppPrimitivesStatCard,
-    StatRow: AppPrimitivesStatRow,
     StatusCount: AppPrimitivesStatusCount,
     Text: AppPrimitivesText,
     TimelineDot: AppPrimitivesTimelineDot,

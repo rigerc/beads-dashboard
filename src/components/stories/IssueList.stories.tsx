@@ -20,6 +20,7 @@ export const Default: Story = {
     issues: dashboardStoryFixtures.issues,
     selectedProject: null,
     onSelectIssue: fn(),
+    onFiltersChange: fn(),
     onViewModeChange: fn(),
   },
   play: async ({ args, canvasElement }) => {
@@ -51,11 +52,64 @@ export const Default: Story = {
   },
 };
 
+export const KeyboardOrder: Story = {
+  args: {
+    issues: dashboardStoryFixtures.issues,
+    selectedProject: null,
+    onSelectIssue: fn(),
+    onFiltersChange: fn(),
+    onViewModeChange: fn(),
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const rows = canvas.getAllByTestId("IssueRow");
+
+    // j walks the rows as they appear, which is not the order the issues arrive in.
+    for (const row of rows.slice(0, 3)) {
+      await userEvent.keyboard("j");
+      await expect(row).toHaveFocus();
+    }
+
+    await userEvent.keyboard("{Enter}");
+    await expect(args.onSelectIssue).toHaveBeenCalledTimes(1);
+    await expect(rows[2]).toHaveTextContent((args.onSelectIssue as ReturnType<typeof fn>).mock.calls[0][0].title);
+  },
+};
+
+export const Filtering: Story = {
+  args: {
+    issues: dashboardStoryFixtures.issues,
+    selectedProject: null,
+    onSelectIssue: fn(),
+    onFiltersChange: fn(),
+    onViewModeChange: fn(),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const documentBody = within(canvasElement.ownerDocument.body);
+
+    await userEvent.click(canvas.getByRole("button", { name: /^Labels/ }));
+    await userEvent.click(await documentBody.findByRole("menuitemcheckbox", { name: "api" }));
+    await userEvent.keyboard("{Escape}");
+    await expect(canvas.getByText("Ship billing API pagination")).toBeVisible();
+    await expect(canvas.queryByText("Investigate websocket reconnect failure")).not.toBeInTheDocument();
+
+    await userEvent.click(canvas.getByRole("button", { name: "Remove label filter api" }));
+    await expect(canvas.getByText("Investigate websocket reconnect failure")).toBeVisible();
+
+    await userEvent.click(canvas.getByRole("button", { name: /^Deferred\s*\d+$/ }));
+    await expect(canvas.getByText("Write release note draft")).toBeVisible();
+    await expect(canvas.queryByText("Ship billing API pagination")).not.toBeInTheDocument();
+  },
+};
+
 export const EpicGrouping: Story = {
   args: {
     issues: dashboardStoryFixtures.epicIssues,
     selectedProject: null,
     onSelectIssue: fn(),
+    onFiltersChange: fn(),
+    onViewModeChange: fn(),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

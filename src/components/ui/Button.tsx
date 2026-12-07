@@ -2,6 +2,7 @@ import { type VariantProps } from "class-variance-authority";
 import { type JSX, type RefObject } from "react";
 
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
+import { cn } from "@/lib/utils";
 import { buttonVariants } from "./buttonVariants";
 
 export type ButtonProps = Omit<ButtonPrimitive.Props, "className" | "style"> &
@@ -14,7 +15,7 @@ export function Button({ variant, size, isActive, tone, ...props }: ButtonProps)
     <ButtonPrimitive
       data-testid="Button"
       data-slot="button"
-      className={buttonVariants({ variant, size, isActive, tone })}
+      className={cn(buttonVariants({ variant, size, isActive, tone }))}
       {...props}
     />
   );

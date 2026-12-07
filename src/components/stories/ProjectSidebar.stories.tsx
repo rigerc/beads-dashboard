@@ -34,10 +34,6 @@ export const Default: Story = {
       await mount();
       const canvas = within(canvasElement);
 
-      await waitFor(() => {
-        expect(canvas.queryByText("Loading stats...")).not.toBeInTheDocument();
-      });
-
       const refreshButton = canvas.getByRole("button", { name: /Refresh projects/i });
       await userEvent.click(refreshButton);
       await expect(args.onRefresh).toHaveBeenCalledTimes(1);
@@ -52,9 +48,6 @@ export const Default: Story = {
         expect(sidebar).toHaveStyle({ width: "272px" });
         expect(resizeHandle).toHaveAttribute("aria-valuenow", "272");
       });
-
-      await userEvent.click(canvas.getByRole("button", { name: /Statistics/i }));
-      await expect(canvas.getByText("1 Overdue")).toBeVisible();
 
       await userEvent.click(canvas.getByRole("button", { name: /beta/i }));
       await userEvent.click(canvas.getByRole("button", { name: /All Projects/i }));
@@ -89,10 +82,6 @@ export const SheetLayout: Story = {
     try {
       await mount();
       const canvas = within(canvasElement);
-
-      await waitFor(() => {
-        expect(canvas.queryByText("Loading stats...")).not.toBeInTheDocument();
-      });
 
       await expect(canvas.getByTestId("ProjectSidebar")).toBeVisible();
       await expect(canvas.queryByRole("separator", { name: /Resize sidebar/i })).not.toBeInTheDocument();
