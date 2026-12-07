@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
+import { COLLAPSED_EPIC_EXPANSION } from "@/lib/epicExpansion";
 import { buildIssueListModel, DEFAULT_ISSUE_FILTERS } from "@/lib/issueListView";
 import { dashboardStoryFixtures } from "@/stories/dashboardStoryFixtures";
 import { KanbanBoard } from "../KanbanBoard";
@@ -27,7 +28,7 @@ const Default: Story = {
     columns,
     collapsedColumns: ["closed"],
     onToggleColumn: fn(),
-    expandedEpics: [],
+    epicExpansion: COLLAPSED_EPIC_EXPANSION,
     onToggleEpic: fn(),
     focusedKey: null,
     showProject: true,

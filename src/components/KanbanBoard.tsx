@@ -30,7 +30,7 @@ import {
   Stack,
   Text,
 } from "@/components/ui/appPrimitives";
-import { getEpicChildrenId, isEpicExpanded } from "@/lib/epicExpansion";
+import { getEpicChildrenId, isEpicExpanded, type IEpicExpansion } from "@/lib/epicExpansion";
 import { ISSUE_STATUS_ICONS } from "@/lib/issueStatusIcons";
 import {
   getIssueKey,
@@ -245,8 +245,8 @@ interface IKanbanBoardProps {
   columns: IKanbanColumn[];
   collapsedColumns: readonly IssueStatus[];
   onToggleColumn: ToggleColumnHandler;
-  /** Keys of epics that show their children; every other epic is collapsed. */
-  expandedEpics: readonly string[];
+  /** Which epics show their children; filtered tabs start open, All and Epics collapsed. */
+  epicExpansion: IEpicExpansion;
   onToggleEpic: ToggleEpicHandler;
   focusedKey: string | null;
   showProject: boolean;
@@ -259,7 +259,7 @@ export function KanbanBoard({
   columns,
   collapsedColumns,
   onToggleColumn,
-  expandedEpics,
+  epicExpansion,
   onToggleEpic,
   focusedKey,
   showProject,
@@ -341,7 +341,7 @@ export function KanbanBoard({
                         <KanbanCard
                           key={getIssueKey(card.issue)}
                           card={card}
-                          expanded={isEpicExpanded(expandedEpics, getIssueKey(card.issue))}
+                          expanded={isEpicExpanded(epicExpansion, getIssueKey(card.issue))}
                           isFocused={focusedKey === getIssueKey(card.issue)}
                           isDragging={draggedIssue?.id === card.issue.id}
                           showProject={showProject}

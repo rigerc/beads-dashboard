@@ -17,11 +17,13 @@ import { ScrollArea } from "@/components/ui/ScrollArea";
 import { useIssueListNavigation, type IEpicToggleOptions } from "@/hooks/useIssueListNavigation";
 import { useStoredValue } from "@/hooks/useStoredValue";
 import {
+  COLLAPSED_EPICS_KEY,
   EXPANDED_EPICS_KEY,
   getEpicChildrenId,
   isEpicExpanded,
-  parseExpandedEpics,
-  toggleExpandedEpic,
+  parseEpicKeys,
+  toggleEpicKey,
+  type IEpicExpansion,
 } from "@/lib/epicExpansion";
 import { matchesStatusFilter } from "@/lib/issueFilters";
 import {
@@ -306,9 +308,16 @@ export function IssueList({
   const [ownFilters, setOwnFilters] = useState(DEFAULT_ISSUE_FILTERS);
   const [ownViewMode, setOwnViewMode] = useState<ViewMode>("compact");
   const [collapsedColumns, setCollapsedColumns] = useStoredValue(COLLAPSED_COLUMNS_KEY, parseCollapsedColumns);
-  const [expandedEpics, setExpandedEpics] = useStoredValue(EXPANDED_EPICS_KEY, parseExpandedEpics);
+  const [expandedEpics, setExpandedEpics] = useStoredValue(EXPANDED_EPICS_KEY, parseEpicKeys);
+  const [collapsedEpics, setCollapsedEpics] = useStoredValue(COLLAPSED_EPICS_KEY, parseEpicKeys);
   const filters = controlledFilters ?? ownFilters;
   const viewMode = controlledViewMode ?? ownViewMode;
+  // All and Epics hide children until asked; every filtered tab starts open so its work is visible.
+  const expandEpicsByDefault = filters.status !== "all" && filters.status !== "epics";
+  const epicExpansion = useMemo<IEpicExpansion>(
+    () => ({ expanded: expandedEpics, collapsed: collapsedEpics, expandByDefault: expandEpicsByDefault }),
+    [expandedEpics, collapsedEpics, expandEpicsByDefault],
+  );
 
   const updateFilters = (patch: Partial<IIssueListFilters>) => {
     const nextFilters = { ...filters, ...patch };
@@ -332,8 +341,8 @@ export function IssueList({
   const allLabels = useMemo(() => Array.from(new Set(issues.flatMap((issue) => issue.labels ?? []))), [issues]);
   const allTypes = useMemo(() => Array.from(new Set(issues.map((issue) => issue.issue_type))), [issues]);
   const model = useMemo(
-    () => buildIssueListModel({ issues, filters, viewMode, collapsedColumns, expandedEpics }),
-    [issues, filters, viewMode, collapsedColumns, expandedEpics],
+    () => buildIssueListModel({ issues, filters, viewMode, collapsedColumns, epicExpansion }),
+    [issues, filters, viewMode, collapsedColumns, epicExpansion],
   );
   const statusCounts = useMemo(
     () =>
@@ -345,9 +354,14 @@ export function IssueList({
 
   const toggleEpic = useCallback(
     (issue: ISsue) => {
-      setExpandedEpics(toggleExpandedEpic(expandedEpics, getIssueKey(issue)));
+      const key = getIssueKey(issue);
+      if (expandEpicsByDefault) {
+        setCollapsedEpics(toggleEpicKey(collapsedEpics, key));
+      } else {
+        setExpandedEpics(toggleEpicKey(expandedEpics, key));
+      }
     },
-    [expandedEpics, setExpandedEpics],
+    [collapsedEpics, expandEpicsByDefault, expandedEpics, setCollapsedEpics, setExpandedEpics],
   );
   const expandableEpicKeys = useMemo(() => {
     const keys = new Set<string>();
@@ -364,10 +378,10 @@ export function IssueList({
   const epicToggling = useMemo<IEpicToggleOptions>(
     () => ({
       canToggle: (issue) => expandableEpicKeys.has(getIssueKey(issue)),
-      isExpanded: (issue) => isEpicExpanded(expandedEpics, getIssueKey(issue)),
+      isExpanded: (issue) => isEpicExpanded(epicExpansion, getIssueKey(issue)),
       onToggle: toggleEpic,
     }),
-    [expandableEpicKeys, expandedEpics, toggleEpic],
+    [epicExpansion, expandableEpicKeys, toggleEpic],
   );
 
   const orderedIssues = useMemo(() => (isLoading ? [] : model.ordered), [isLoading, model]);
@@ -411,29 +425,30 @@ export function IssueList({
       );
     }
 
-    if (filters.status !== "all" && filters.status !== "epics") {
-      return <IssueRows {...rowProps} issues={model.rows} />;
-    }
+    const showEpicSectionHeader = filters.status === "all" || filters.status === "epics";
 
     return (
       <Stack>
         {model.epicGroups.length > 0 && (
           <Stack>
-            <Panel variant="issueSectionHeader">
-              <Text variant="sectionLabel">Epics</Text>
-              <Text variant="monoMuted"> {model.epicGroups.length}</Text>
-            </Panel>
+            {showEpicSectionHeader && (
+              <Panel variant="issueSectionHeader">
+                <Text variant="sectionLabel">Epics</Text>
+                <Text variant="monoMuted"> {model.epicGroups.length}</Text>
+              </Panel>
+            )}
             {model.epicGroups.map((group) => (
               <EpicGroupRows
                 key={getIssueKey(group.epic)}
                 {...rowProps}
                 group={group}
-                expanded={isEpicExpanded(expandedEpics, getIssueKey(group.epic))}
+                expanded={isEpicExpanded(epicExpansion, getIssueKey(group.epic))}
                 onToggleEpic={toggleEpic}
               />
             ))}
           </Stack>
         )}
+        {model.rows.length > 0 && <IssueRows {...rowProps} gutter={model.epicGroups.length > 0} issues={model.rows} />}
         {model.sections.map((section) => (
           <Stack key={section.status}>
             <Panel variant="issueSectionHeader">
@@ -462,7 +477,7 @@ export function IssueList({
           columns={model.columns}
           collapsedColumns={collapsedColumns}
           onToggleColumn={toggleColumn}
-          expandedEpics={expandedEpics}
+          epicExpansion={epicExpansion}
           onToggleEpic={toggleEpic}
           focusedKey={focusedKey}
           showProject={showProject}

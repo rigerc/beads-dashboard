@@ -1,18 +1,25 @@
 import { describe, expect, it } from "vitest";
 
-import { getEpicChildrenId, isEpicExpanded, parseExpandedEpics, toggleExpandedEpic } from "../epicExpansion";
+import {
+  COLLAPSED_EPIC_EXPANSION,
+  getEpicChildrenId,
+  isEpicExpanded,
+  OPEN_EPIC_EXPANSION,
+  parseEpicKeys,
+  toggleEpicKey,
+} from "../epicExpansion";
 
-describe("parseExpandedEpics", () => {
+describe("parseEpicKeys", () => {
   it("turns anything unusable into an empty list", () => {
-    expect(parseExpandedEpics(null)).toEqual([]);
-    expect(parseExpandedEpics("")).toEqual([]);
-    expect(parseExpandedEpics("not json")).toEqual([]);
-    expect(parseExpandedEpics('{"epic":true}')).toEqual([]);
-    expect(parseExpandedEpics('"alpha:epic-1"')).toEqual([]);
+    expect(parseEpicKeys(null)).toEqual([]);
+    expect(parseEpicKeys("")).toEqual([]);
+    expect(parseEpicKeys("not json")).toEqual([]);
+    expect(parseEpicKeys('{"epic":true}')).toEqual([]);
+    expect(parseEpicKeys('"alpha:epic-1"')).toEqual([]);
   });
 
   it("keeps the string keys, dropping duplicates and other values", () => {
-    expect(parseExpandedEpics('["alpha:epic-1","alpha:epic-1",7,null,"beta:epic-2"]')).toEqual([
+    expect(parseEpicKeys('["alpha:epic-1","alpha:epic-1",7,null,"beta:epic-2"]')).toEqual([
       "alpha:epic-1",
       "beta:epic-2",
     ]);
@@ -20,18 +27,23 @@ describe("parseExpandedEpics", () => {
 });
 
 describe("isEpicExpanded", () => {
-  it("is false unless the key is stored", () => {
-    expect(isEpicExpanded([], "alpha:epic-1")).toBe(false);
-    expect(isEpicExpanded(["alpha:epic-1"], "alpha:epic-1")).toBe(true);
-    expect(isEpicExpanded(["alpha:epic-1"], "beta:epic-1")).toBe(false);
+  it("starts collapsed in All and Epics until the key is stored", () => {
+    expect(isEpicExpanded(COLLAPSED_EPIC_EXPANSION, "alpha:epic-1")).toBe(false);
+    expect(isEpicExpanded({ ...COLLAPSED_EPIC_EXPANSION, expanded: ["alpha:epic-1"] }, "alpha:epic-1")).toBe(true);
+  });
+
+  it("starts open in a filtered tab until the key is stored as collapsed", () => {
+    expect(isEpicExpanded(OPEN_EPIC_EXPANSION, "alpha:epic-1")).toBe(true);
+    expect(isEpicExpanded({ ...OPEN_EPIC_EXPANSION, collapsed: ["alpha:epic-1"] }, "alpha:epic-1")).toBe(false);
+    expect(isEpicExpanded(OPEN_EPIC_EXPANSION, "beta:epic-1")).toBe(true);
   });
 });
 
-describe("toggleExpandedEpic", () => {
+describe("toggleEpicKey", () => {
   it("adds a key and removes it again without touching the others", () => {
-    const expanded = toggleExpandedEpic(["alpha:epic-1"], "alpha:epic-2");
-    expect(expanded).toEqual(["alpha:epic-1", "alpha:epic-2"]);
-    expect(toggleExpandedEpic(expanded, "alpha:epic-1")).toEqual(["alpha:epic-2"]);
+    const keys = toggleEpicKey(["alpha:epic-1"], "alpha:epic-2");
+    expect(keys).toEqual(["alpha:epic-1", "alpha:epic-2"]);
+    expect(toggleEpicKey(keys, "alpha:epic-1")).toEqual(["alpha:epic-2"]);
   });
 });
 

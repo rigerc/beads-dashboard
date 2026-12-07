@@ -150,10 +150,11 @@ can reach the same dashboard. Without a `layout` parameter, the list uses the la
 Press `?` (or use the keyboard button in the sidebar) for the shortcut list. `j`/`k` or the arrow keys walk the issues
 in the order shown, `/` searches, and with an issue open `1`–`5` set its status.
 
-An epic starts collapsed in the **All** and **Epics** views and on the board: use its chevron, `→` or `←` to show or
-hide its children. The choice is remembered per browser and shared between the list and the board. A child of a
-displayed epic sits inside it rather than in its own status column; its row or card still shows its real status and
-keeps its **Move to** menu.
+Every view groups children under their epic: in **All** and **Epics** an epic starts collapsed, while the filtered
+tabs (**Open**, **In Progress**, **Ready**, **Blocked**, …) start open and show only the children that match that
+tab. Use the epic's chevron, `→` or `←` to show or hide its children. The choice is remembered per browser and
+shared between the list and the board. A child of a displayed epic sits inside it rather than in its own status
+column; its row or card still shows its real status and keeps its **Move to** menu.
 
 From an issue detail panel, use **Load diff** under **Worktree / Branch Diff** to inspect git changes for that ticket.
 The dashboard looks for a local branch or linked git worktree whose name/path contains the issue ID, compares committed

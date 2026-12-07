@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
-import { EXPANDED_EPICS_KEY } from "@/lib/epicExpansion";
+import { COLLAPSED_EPICS_KEY, EXPANDED_EPICS_KEY } from "@/lib/epicExpansion";
 import { dashboardStoryFixtures } from "@/stories/dashboardStoryFixtures";
 import { IssueList } from "../IssueList";
 
@@ -11,9 +11,10 @@ const meta: Meta<typeof IssueList> = {
   parameters: {
     layout: "fullscreen",
   },
-  // Each story starts from the default: every epic collapsed.
+  // Each story starts from the defaults: All and Epics collapsed, filtered tabs open.
   beforeEach: () => {
     window.localStorage.removeItem(EXPANDED_EPICS_KEY);
+    window.localStorage.removeItem(COLLAPSED_EPICS_KEY);
   },
 };
 
@@ -138,6 +139,28 @@ export const EpicGrouping: Story = {
     await userEvent.click(canvas.getByRole("button", { name: /Epics/i }));
     await expect(canvas.queryByText("No issues found")).not.toBeInTheDocument();
     await expect(canvas.getByText("Ship the release notes epic")).toBeVisible();
+  },
+};
+
+export const EpicGroupingFilteredTab: Story = {
+  args: {
+    issues: dashboardStoryFixtures.epicIssues,
+    selectedProject: null,
+    onSelectIssue: fn(),
+    onFiltersChange: fn(),
+    onViewModeChange: fn(),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: /^Open\b/ }));
+
+    // Filtered tabs group their matching work under the epic and start open.
+    await expect(canvas.getByText("Ship the release notes epic")).toBeVisible();
+    await expect(canvas.getByText("Review release notes")).toBeVisible();
+    await expect(canvas.queryByText("Draft release notes")).not.toBeInTheDocument();
+
+    await userEvent.click(canvas.getByRole("button", { name: "Collapse GAMMA-301" }));
+    await expect(canvas.getByText("Review release notes")).not.toBeVisible();
   },
 };
 

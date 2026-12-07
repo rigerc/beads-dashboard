@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { IIssueListFilters, ISsue, ViewMode } from "../../types";
+import { COLLAPSED_EPIC_EXPANSION, OPEN_EPIC_EXPANSION, type IEpicExpansion } from "../epicExpansion";
 import { buildIssueListModel, DEFAULT_ISSUE_FILTERS } from "../issueListView";
 
 function issue(id: string, overrides: Partial<ISsue> = {}): ISsue {
@@ -29,23 +30,40 @@ const issues: ISsue[] = [
   issue("epic-1", { issue_type: "epic" }),
 ];
 
+function expandedEpics(...keys: string[]): IEpicExpansion {
+  return { expanded: keys, collapsed: [], expandByDefault: false };
+}
+
 function orderedIds(
   filters: Partial<IIssueListFilters> = {},
   viewMode: ViewMode = "compact",
-  expandedEpics: string[] = [],
+  epicExpansion: IEpicExpansion = COLLAPSED_EPIC_EXPANSION,
 ): string[] {
   return buildIssueListModel({
     issues,
     filters: { ...DEFAULT_ISSUE_FILTERS, ...filters },
     viewMode,
-    expandedEpics,
+    epicExpansion,
   }).ordered.map((entry) => entry.id);
 }
 
+function buildFor(
+  list: ISsue[],
+  filters: Partial<IIssueListFilters>,
+  epicExpansion: IEpicExpansion = COLLAPSED_EPIC_EXPANSION,
+) {
+  return buildIssueListModel({
+    issues: list,
+    filters: { ...DEFAULT_ISSUE_FILTERS, ...filters },
+    viewMode: "compact",
+    epicExpansion,
+  });
+}
+
 describe("buildIssueListModel", () => {
-  it("shows epics collapsed until they are expanded, then follows them with their children", () => {
+  it("shows epics collapsed in All until they are expanded, then follows them with their children", () => {
     expect(orderedIds()).toEqual(["epic-1", "progress-1", "open-1", "closed-1"]);
-    expect(orderedIds({}, "compact", ["alpha:epic-1"])).toEqual([
+    expect(orderedIds({}, "compact", expandedEpics("alpha:epic-1"))).toEqual([
       "epic-1",
       "child-1",
       "progress-1",
@@ -56,7 +74,7 @@ describe("buildIssueListModel", () => {
 
   it("orders the board column by column and skips collapsed columns", () => {
     expect(orderedIds({}, "kanban")).toEqual(["open-1", "epic-1", "progress-1", "closed-1"]);
-    expect(orderedIds({}, "kanban", ["alpha:epic-1"])).toEqual([
+    expect(orderedIds({}, "kanban", expandedEpics("alpha:epic-1"))).toEqual([
       "open-1",
       "epic-1",
       "child-1",
@@ -70,6 +88,46 @@ describe("buildIssueListModel", () => {
       collapsedColumns: ["open"],
     });
     expect(collapsed.ordered.map((entry) => entry.id)).toEqual(["progress-1", "closed-1"]);
+  });
+
+  it("groups matching children under their epic in every filtered tab, open by default", () => {
+    expect(orderedIds({ status: "open" }, "compact", OPEN_EPIC_EXPANSION)).toEqual(["epic-1", "child-1", "open-1"]);
+
+    const collapsed: IEpicExpansion = { expanded: [], collapsed: ["alpha:epic-1"], expandByDefault: true };
+    expect(orderedIds({ status: "open" }, "compact", collapsed)).toEqual(["epic-1", "open-1"]);
+  });
+
+  it("shows only the children that match the tab", () => {
+    const mixed = [
+      issue("epic-2", { issue_type: "epic", status: "deferred" }),
+      issue("open-child", { parent: "epic-2" }),
+      issue("closed-child", { parent: "epic-2", status: "closed" }),
+    ];
+
+    const open = buildFor(mixed, { status: "open" }, OPEN_EPIC_EXPANSION);
+    expect(open.epicGroups.map((group) => group.children.map((child) => child.id))).toEqual([["open-child"]]);
+    expect(open.ordered.map((entry) => entry.id)).toEqual(["epic-2", "open-child"]);
+
+    const closed = buildFor(mixed, { status: "closed" }, OPEN_EPIC_EXPANSION);
+    expect(closed.epicGroups.map((group) => group.children.map((child) => child.id))).toEqual([["closed-child"]]);
+    expect(closed.ordered.map((entry) => entry.id)).toEqual(["epic-2", "closed-child"]);
+  });
+
+  it("keeps an epic as a header for Ready and Blocked work it owns", () => {
+    const backlog = [
+      issue("epic-3", { issue_type: "epic", status: "deferred" }),
+      issue("ready-1", { parent: "epic-3", isReady: true }),
+      issue("blocked-1", { parent: "epic-3", status: "blocked" }),
+    ];
+
+    expect(buildFor(backlog, { status: "ready" }, OPEN_EPIC_EXPANSION).ordered.map((entry) => entry.id)).toEqual([
+      "epic-3",
+      "ready-1",
+    ]);
+    expect(buildFor(backlog, { status: "blocked" }, OPEN_EPIC_EXPANSION).ordered.map((entry) => entry.id)).toEqual([
+      "epic-3",
+      "blocked-1",
+    ]);
   });
 
   it("keeps a child under its epic on the board even when its own status would not match the tab", () => {
@@ -105,8 +163,17 @@ describe("buildIssueListModel", () => {
   });
 
   it("sorts by due date with undated issues last, and by creation", () => {
-    expect(orderedIds({ status: "open", sort: "due" })[0]).toBe("child-1");
-    expect(orderedIds({ status: "open", sort: "newest" })[0]).toBe("open-1");
+    const filters: IIssueListFilters = { ...DEFAULT_ISSUE_FILTERS, status: "open" };
+    expect(buildFor(issues, { ...filters, sort: "due" }).filtered.map((entry) => entry.id)).toEqual([
+      "child-1",
+      "open-1",
+      "epic-1",
+    ]);
+    expect(buildFor(issues, { ...filters, sort: "newest" }).filtered.map((entry) => entry.id)).toEqual([
+      "open-1",
+      "child-1",
+      "epic-1",
+    ]);
   });
 
   it("keeps same-named issues of different projects apart", () => {

@@ -1,5 +1,5 @@
 import type { IEpicProgress, IIssueListFilters, ISsue, IssueSort, IssueStatus, StatusFilter, ViewMode } from "../types";
-import { isEpicExpanded } from "./epicExpansion";
+import { COLLAPSED_EPIC_EXPANSION, isEpicExpanded, type IEpicExpansion } from "./epicExpansion";
 import { matchesStatusFilter } from "./issueFilters";
 
 export const DEFAULT_ISSUE_FILTERS: IIssueListFilters = {
@@ -61,11 +61,11 @@ export interface IKanbanColumn {
 export interface IIssueListModel {
   /** Issues passing every filter. */
   filtered: ISsue[];
-  /** Epics with their children; filled for the "all" and "epics" list views. */
+  /** Epics on screen with the children that match the current view; filled for every list view. */
   epicGroups: IEpicGroup[];
   /** Non-empty status sections; filled for the "all" list view. */
   sections: IStatusGroup[];
-  /** Plain rows; filled for list views with any other status filter. */
+  /** Top-level non-epic rows; filled for filtered list views other than "all" and "epics". */
   rows: ISsue[];
   /** One group per board column, empty ones included; filled for the board. */
   columns: IKanbanColumn[];
@@ -80,8 +80,8 @@ export interface IBuildIssueListOptions {
   viewMode: ViewMode;
   /** Board columns whose cards are hidden. */
   collapsedColumns?: readonly IssueStatus[];
-  /** Keys of epics that show their children; every other epic is collapsed. */
-  expandedEpics?: readonly string[];
+  /** Which epics show their children. The All and Epics views start collapsed; filtered tabs start open. */
+  epicExpansion?: IEpicExpansion;
   now?: Date;
 }
 
@@ -165,7 +165,7 @@ export function buildIssueListModel({
   filters,
   viewMode,
   collapsedColumns = [],
-  expandedEpics = [],
+  epicExpansion = COLLAPSED_EPIC_EXPANSION,
   now = new Date(),
 }: IBuildIssueListOptions): IIssueListModel {
   const childrenByParent = groupChildren(issues);
@@ -182,15 +182,37 @@ export function buildIssueListModel({
     issues.filter((issue) => matchesStatusFilter(issue, filters.status, now) && matchesRefinements(issue, filters)),
     filters.sort,
   );
+  // The All and Epics views show children of every status; the other tabs only their own work.
+  const isStatusScoped = filters.status !== "all" && filters.status !== "epics";
   const childrenOf = (epic: ISsue): ISsue[] =>
     sortIssueList(
-      (childrenByParent.get(getIssueKey(epic)) ?? []).filter((child) => matchesRefinements(child, filters)),
+      (childrenByParent.get(getIssueKey(epic)) ?? []).filter(
+        (child) =>
+          (!isStatusScoped || matchesStatusFilter(child, filters.status, now)) && matchesRefinements(child, filters),
+      ),
       filters.sort,
     );
-  /** True for epics and for children whose epic is not one of `displayedEpicKeys`. */
-  const isTopLevel = (issue: ISsue, displayedEpicKeys: ReadonlySet<string>): boolean =>
+  const childrenByEpicKey = new Map<string, ISsue[]>();
+  const displayedEpics = sortIssueList(
+    issues.filter((issue) => {
+      if (issue.issue_type !== "epic" || !matchesRefinements(issue, filters)) {
+        return false;
+      }
+
+      const children = childrenOf(issue);
+      childrenByEpicKey.set(getIssueKey(issue), children);
+      // A filtered tab such as Ready or Blocked excludes epics themselves, so keep them as
+      // headers only when they hold work that tab shows.
+      return matchesStatusFilter(issue, filters.status, now) || (isStatusScoped && children.length > 0);
+    }),
+    filters.sort,
+  );
+  const displayedEpicKeys = new Set(displayedEpics.map(getIssueKey));
+  /** True for epics and for children whose epic is not one of `displayedEpics`. */
+  const isTopLevel = (issue: ISsue): boolean =>
     issue.issue_type === "epic" || !issue.parent || !displayedEpicKeys.has(getIssueKey({ ...issue, id: issue.parent }));
-  const isExpanded = (issue: ISsue): boolean => isEpicExpanded(expandedEpics, getIssueKey(issue));
+  const childrenOfDisplayed = (epic: ISsue): ISsue[] => childrenByEpicKey.get(getIssueKey(epic)) ?? [];
+  const isExpanded = (issue: ISsue): boolean => isEpicExpanded(epicExpansion, getIssueKey(issue));
 
   const model: IIssueListModel = {
     filtered,
@@ -203,12 +225,12 @@ export function buildIssueListModel({
   };
 
   if (viewMode === "kanban") {
-    const displayedEpicKeys = new Set(filtered.filter((issue) => issue.issue_type === "epic").map(getIssueKey));
+    const cards = sortIssueList(uniqueByKey([...filtered, ...displayedEpics]), filters.sort);
     model.columns = KANBAN_STATUSES.map((status) => ({
       status,
-      cards: filtered
-        .filter((issue) => issue.status === status && isTopLevel(issue, displayedEpicKeys))
-        .map((issue) => ({ issue, children: issue.issue_type === "epic" ? childrenOf(issue) : [] })),
+      cards: cards
+        .filter((issue) => issue.status === status && isTopLevel(issue))
+        .map((issue) => ({ issue, children: issue.issue_type === "epic" ? childrenOfDisplayed(issue) : [] })),
     }));
     model.ordered = uniqueByKey(
       model.columns
@@ -220,30 +242,24 @@ export function buildIssueListModel({
     return model;
   }
 
-  if (filters.status !== "all" && filters.status !== "epics") {
-    model.rows = filtered;
-    model.ordered = filtered;
-    return model;
-  }
+  model.epicGroups = displayedEpics.map((epic) => ({ epic, children: childrenOfDisplayed(epic) }));
 
-  model.epicGroups = filtered
-    .filter((issue) => issue.issue_type === "epic")
-    .map((epic) => ({ epic, children: childrenOf(epic) }));
-
-  // Children are shown under their epic; keep them out of the standalone status sections.
-  const displayedEpicKeys = new Set(model.epicGroups.map((group) => getIssueKey(group.epic)));
-  const standalone = filtered.filter((issue) => issue.issue_type !== "epic" && isTopLevel(issue, displayedEpicKeys));
+  // Children are shown under their epic; keep them out of the standalone rows and sections.
+  const standalone = filtered.filter((issue) => issue.issue_type !== "epic" && isTopLevel(issue));
 
   if (filters.status === "all") {
     model.sections = SECTION_STATUSES.map((status) => ({
       status,
       issues: standalone.filter((issue) => issue.status === status),
     })).filter((section) => section.issues.length > 0);
+  } else if (filters.status !== "epics") {
+    model.rows = standalone;
   }
 
   model.ordered = uniqueByKey([
     ...model.epicGroups.flatMap((group) => [group.epic, ...(isExpanded(group.epic) ? group.children : [])]),
     ...model.sections.flatMap((section) => section.issues),
+    ...model.rows,
   ]);
   return model;
 }

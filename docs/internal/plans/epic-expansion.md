@@ -5,44 +5,52 @@ Scope: issue list (compact and comfortable) plus Kanban board. Issue detail pane
 
 ## Behaviour
 
-- In the **All** and **Epics** list views an epic with children starts **collapsed**: only the epic row
-  is shown, with a disclosure chevron and its progress indicator.
+- Every list view groups children under their epic. In the **All** and **Epics** views an epic with
+  children starts **collapsed**: only the epic row is shown, with a disclosure chevron and its progress
+  indicator.
 - Clicking the chevron (or `→` on the focused epic) reveals the indented children; `←` collapses them.
   Clicking the epic row still opens the epic's detail panel.
+- The other tabs (**Open**, **In Progress**, **Deferred**, **Closed**, **Overdue**) group the children
+  that match that tab and start **open**, so the work the tab advertises stays visible.
+- **Ready** and **Blocked** exclude epics themselves, so an epic appears there as a header when it
+  holds matching children.
 - The expanded/collapsed choice is remembered per browser and shared between the list and the board,
-  the same way Kanban column collapse is remembered today.
+  the same way Kanban column collapse is remembered today. All/Epics remember which epics are
+  expanded; filtered tabs remember which epics the user collapsed.
 - On the **Kanban** board an epic card carries the same disclosure control. Expanding it shows its
   child issues _inside_ the epic card, each with its real status, priority and **Move to** menu. Child
   cards no longer occupy their own columns while their epic is displayed.
-- Status tabs keep today's meaning: epic children ignore the status tab, so a closed child of a
-  displayed epic is still visible inside it. Children whose epic is filtered out (different project,
-  status filter excludes the epic, search/type/label filter excludes the epic) stay standalone rows or
-  cards, as they do now.
-- Epics without children get no chevron and no progress indicator (already the case for progress).
+- Children whose epic is filtered out (different project, search/type/label filter excludes the epic)
+  stay standalone rows or cards, as they do now.
+- Epics without matching children get no chevron and no progress indicator (already the case for
+  progress).
 
 ## Decisions
 
-| Decision       | Choice                                                                                |
-| -------------- | ------------------------------------------------------------------------------------- |
-| Default state  | Collapsed                                                                             |
-| Views affected | List (compact/comfortable) and Kanban                                                 |
-| Persistence    | `localStorage`, key `expandedEpics`, values are `project:id` issue keys               |
-| URL            | No new parameter; expansion is a per-browser preference like `kanbanCollapsedColumns` |
-| Nesting depth  | One level (epic → direct children), matching today's grouping                         |
-| Detail panel   | Unchanged                                                                             |
+| Decision       | Choice                                                                                  |
+| -------------- | --------------------------------------------------------------------------------------- |
+| Default state  | Collapsed in All/Epics; open in filtered tabs                                           |
+| Views affected | List (compact/comfortable) and Kanban                                                   |
+| Persistence    | `localStorage`, keys `expandedEpics` and `collapsedEpics`, values are `project:id` keys |
+| URL            | No new parameter; expansion is a per-browser preference like `kanbanCollapsedColumns`   |
+| Nesting depth  | One level (epic → direct children), matching today's grouping                           |
+| Detail panel   | Unchanged                                                                               |
 
-Expansion is stored as the set of _expanded_ keys so the stored payload stays small with the collapsed
-default. The key is the existing `getIssueKey()` form (`${project}:${id}`), so epics with the same ID in
-different projects are independent, and stale keys for removed projects are harmless.
+Expansion is stored as the set of keys that differ from the view's default: expanded keys for All and
+Epics, collapsed keys for filtered tabs. Each payload stays small. The key is the existing
+`getIssueKey()` form (`${project}:${id}`), so epics with the same ID in different projects are
+independent, and stale keys for removed projects are harmless.
 
 ## Data model — `src/lib/issueListView.ts`
 
-- Add `expandedEpics?: readonly string[]` to `IBuildIssueListOptions`.
-- Add `isEpicExpanded(expanded, key)` and `getEpicToggleKey(issue)` helpers (or keep them in the new
-  `epicExpansion.ts`, see below) so the model and components agree on the key format.
-- `epicGroups` keeps the full child list (progress, counts and the board all need it).
-- `ordered` must list **only visible rows**: epics, then children of expanded epics, then sections.
-  This keeps `j`/`k` navigation on screen and prevents focusing `hidden` rows.
+- Add `epicExpansion?: IEpicExpansion` (`{ expanded, collapsed, expandByDefault }`) to
+  `IBuildIssueListOptions`.
+- Add `isEpicExpanded(expansion, key)` and `getEpicChildrenId(key)` helpers in the new
+  `epicExpansion.ts` so the model and components agree on the key format.
+- `epicGroups` carries the children that match the current view: every child in All/Epics, and only
+  the ones matching the tab in a filtered view.
+- `ordered` must list **only visible rows**: epics, then children of expanded epics, then standalone
+  rows or sections. This keeps `j`/`k` navigation on screen and prevents focusing `hidden` rows.
 - Replace `columns: IStatusGroup[]` with a board-specific shape:
 
   ```ts
@@ -57,8 +65,8 @@ different projects are independent, and stale keys for removed projects are harm
   ```
 
   - Top-level cards are epics plus orphan issues (children whose epic is not displayed).
-  - `children` is `childrenByParent.get(epic)` filtered with `matchesRefinements` and sorted with the
-    active sort, ignoring the status tab — exactly what the list already does.
+  - `children` is `childrenByParent.get(epic)` filtered with the active refinements and, in a filtered
+    tab, the status filter too, then sorted with the active sort.
   - `ordered` becomes: each non-collapsed column, then each card's issue and, when that epic is
     expanded, its children.
 
@@ -71,11 +79,18 @@ Small, testable helpers shared by the list and the board:
 
 ```ts
 export const EXPANDED_EPICS_KEY = "expandedEpics";
-export function parseExpandedEpics(stored: string | null): string[];
-export function toggleExpandedEpic(expanded: readonly string[], key: string): string[];
+export const COLLAPSED_EPICS_KEY = "collapsedEpics";
+export interface IEpicExpansion {
+  expanded: readonly string[];
+  collapsed: readonly string[];
+  expandByDefault: boolean;
+}
+export function parseEpicKeys(stored: string | null): string[];
+export function toggleEpicKey(keys: readonly string[], key: string): string[];
+export function isEpicExpanded(expansion: IEpicExpansion, key: string): boolean;
 ```
 
-`parseExpandedEpics` returns `[]` for missing, malformed or non-array JSON, drops non-string entries,
+`parseEpicKeys` returns `[]` for missing, malformed or non-array JSON, drops non-string entries,
 deduplicates, and is stable. Unit tests cover each case.
 
 ## Components
@@ -95,17 +110,21 @@ views shares the gutter, so rows within a view stay aligned.
 
 ### `IssueList`
 
-- `const [expandedEpics, setExpandedEpics] = useStoredValue(EXPANDED_EPICS_KEY, parseExpandedEpics);`
-- Pass `expandedEpics` to `buildIssueListModel` and to `KanbanBoard`.
-- `toggleEpic(issue)` calls `setExpandedEpics(toggleExpandedEpic(expandedEpics, getIssueKey(issue)))`.
+- Store both preferences: `expandedEpics` under `EXPANDED_EPICS_KEY` and `collapsedEpics` under
+  `COLLAPSED_EPICS_KEY`, each parsed with `parseEpicKeys`.
+- Build `epicExpansion` from the two lists plus `expandByDefault = status !== "all" && status !== "epics"`,
+  and pass it to `buildIssueListModel` and to `KanbanBoard`.
+- `toggleEpic(issue)` adds or removes `getIssueKey(issue)` from whichever list the current view uses:
+  `collapsedEpics` in filtered tabs, `expandedEpics` in All and Epics.
 - `EpicGroupRows` passes `disclosure` to the epic row and renders the children container with a stable
   `id` (for `aria-controls`) and the `hidden` attribute when collapsed. Keeping the children mounted
   behind `hidden` makes `aria-controls` valid and keeps browser `hidden` semantics (not focusable);
   the rendered row count is still small for typical projects. If profiling shows a problem, render
   children only when expanded and drop `aria-controls`.
-- Section header: keep the epic count. Optional follow-up: an **Expand all / Collapse all** control.
-- Keep `renderListBody`'s existing branch: status tabs other than `all` and `epics` stay flat and show
-  no chevrons.
+- Section header: keep the epic count in All and Epics. Optional follow-up: an **Expand all /
+  Collapse all** control.
+- Filtered tabs render their epic groups above `model.rows` and keep the shared gutter so groups and
+  standalone rows line up; they show no "Epics" section header.
 
 ### `useIssueListNavigation`
 
@@ -148,12 +167,14 @@ Add a row to `src/components/ShortcutHelpDialog.tsx`:
 Unit (`vitest`, `bun run test:unit`):
 
 - `src/lib/__tests__/issueListView.test.ts`
-  - collapsed by default: `ordered` excludes epic children;
-  - `expandedEpics` includes them again in epic → children order;
+  - collapsed by default in All: `ordered` excludes epic children;
+  - expanded keys include them again in epic → children order;
+  - filtered tabs start open and list only their matching children;
+  - Ready and Blocked show an epic header for matching children;
   - kanban: top-level cards are epics + orphans, child cards nest, collapsed epic children are skipped;
   - child still shown when its own status would not match the tab;
   - collapsed kanban columns still drop their cards from `ordered`.
-- New `src/lib/__tests__/epicExpansion.test.ts` for the parser and toggle.
+- New `src/lib/__tests__/epicExpansion.test.ts` for the parser, both defaults and the toggle.
 - `src/hooks/__tests__/useIssueListNavigation.test.ts` for `→`/`←`, including focus moving from a
   collapsed child to its epic.
 
@@ -161,10 +182,11 @@ Component (`Storybook` play tests, run by `bun run test`):
 
 - Update `IssueList` → `EpicGrouping`: children hidden initially, `Expand GAMMA-301` reveals them,
   `Collapse` hides them, `aria-expanded` flips, and the progress indicator stays on the epic row.
+- Add a filtered-tab story: the Open tab groups its open child under the epic, hides the closed child
+  and starts open.
 - Add a Kanban epic story: nested children appear after expanding and disappear after collapsing.
-- Add an `IssueRow` story for the disclosure control.
-- Add `beforeEach` at the meta level to clear `localStorage.expandedEpics`, so expanded state in one
-  story cannot leak into another.
+- Add `beforeEach` at the meta level to clear both `localStorage.expandedEpics` and
+  `localStorage.collapsedEpics`, so expansion state in one story cannot leak into another.
 
 Verification: `bun run test`, `bun run test:server` (unchanged but part of the gate), then
 `bun run validate` before claiming completion.
@@ -174,8 +196,8 @@ Verification: `bun run test`, `bun run test:server` (unchanged but part of the g
 - `README.md` feature bullet: epic children expand/collapse in the list and board, remembered per
   browser. Extend the epic paragraph in **Usage** with the chevron, arrow keys and persistence.
 - `ShortcutHelpDialog` entries above.
-- `AGENTS.md` conventions: expansion lives in `epicExpansion.ts` / key `expandedEpics`;
-  `buildIssueListModel().ordered` must always match the rows actually on screen.
+- `AGENTS.md` conventions: expansion lives in `epicExpansion.ts` / keys `expandedEpics` and
+  `collapsedEpics`; `buildIssueListModel().ordered` must always match the rows actually on screen.
 
 ## Risks and edge cases
 
