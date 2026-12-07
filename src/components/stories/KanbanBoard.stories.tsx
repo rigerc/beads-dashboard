@@ -27,6 +27,8 @@ const Default: Story = {
     columns,
     collapsedColumns: ["closed"],
     onToggleColumn: fn(),
+    expandedEpics: [],
+    onToggleEpic: fn(),
     focusedKey: null,
     showProject: true,
     onSelectIssue: fn(),

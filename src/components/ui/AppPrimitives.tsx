@@ -688,7 +688,7 @@ function AppPrimitivesKanbanIssueCard({
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       className={cn(
-        "relative w-full rounded-lg border border-transparent bg-deep text-left transition-colors hover:border-border hover:bg-elevated",
+        "relative w-full overflow-hidden rounded-lg border border-transparent bg-deep text-left transition-colors hover:border-border hover:bg-elevated",
         isMovable && "cursor-grab active:cursor-grabbing",
         isDragging && "opacity-50",
       )}

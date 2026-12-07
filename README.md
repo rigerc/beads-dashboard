@@ -19,7 +19,7 @@ A web dashboard for [beads](https://github.com/steveyegge/beads), the local-firs
 - Compact (default), comfortable and Kanban views; board columns collapse, and each card has a "Move to" menu for touch and keyboard
 - Search across ID, title, description, assignee and labels; status tabs, type and label filters; sort by priority, recent update, age or due date
 - Bookmarkable addresses: the view, project, filters, sort, layout and open issue survive a reload and work with Back and Forward
-- Epic support: child issues grouped under their epic, progress indicators, parent/child navigation, create child from an epic, and close an epic once every child is complete
+- Epic support: child issues collapse under their epic in the list and on the board, with progress indicators, parent/child navigation, create child from an epic, and close an epic once every child is complete. Expanded epics are remembered per browser
 - Inline editing for titles, descriptions, notes, labels, and due dates
 - On-demand git branch/worktree diffs for ticket branches whose branch name or worktree path contains the issue ID
 - Keyboard shortcuts for navigation, search and quick status changes; press `?` for the list
@@ -149,6 +149,11 @@ can reach the same dashboard. Without a `layout` parameter, the list uses the la
 
 Press `?` (or use the keyboard button in the sidebar) for the shortcut list. `j`/`k` or the arrow keys walk the issues
 in the order shown, `/` searches, and with an issue open `1`–`5` set its status.
+
+An epic starts collapsed in the **All** and **Epics** views and on the board: use its chevron, `→` or `←` to show or
+hide its children. The choice is remembered per browser and shared between the list and the board. A child of a
+displayed epic sits inside it rather than in its own status column; its row or card still shows its real status and
+keeps its **Move to** menu.
 
 From an issue detail panel, use **Load diff** under **Worktree / Branch Diff** to inspect git changes for that ticket.
 The dashboard looks for a local branch or linked git worktree whose name/path contains the issue ID, compares committed

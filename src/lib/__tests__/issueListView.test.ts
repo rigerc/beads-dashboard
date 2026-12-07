@@ -29,19 +29,40 @@ const issues: ISsue[] = [
   issue("epic-1", { issue_type: "epic" }),
 ];
 
-function orderedIds(filters: Partial<IIssueListFilters> = {}, viewMode: ViewMode = "compact"): string[] {
-  return buildIssueListModel({ issues, filters: { ...DEFAULT_ISSUE_FILTERS, ...filters }, viewMode }).ordered.map(
-    (entry) => entry.id,
-  );
+function orderedIds(
+  filters: Partial<IIssueListFilters> = {},
+  viewMode: ViewMode = "compact",
+  expandedEpics: string[] = [],
+): string[] {
+  return buildIssueListModel({
+    issues,
+    filters: { ...DEFAULT_ISSUE_FILTERS, ...filters },
+    viewMode,
+    expandedEpics,
+  }).ordered.map((entry) => entry.id);
 }
 
 describe("buildIssueListModel", () => {
-  it("orders issues as the grouped list shows them: epics with children, then status sections", () => {
-    expect(orderedIds()).toEqual(["epic-1", "child-1", "progress-1", "open-1", "closed-1"]);
+  it("shows epics collapsed until they are expanded, then follows them with their children", () => {
+    expect(orderedIds()).toEqual(["epic-1", "progress-1", "open-1", "closed-1"]);
+    expect(orderedIds({}, "compact", ["alpha:epic-1"])).toEqual([
+      "epic-1",
+      "child-1",
+      "progress-1",
+      "open-1",
+      "closed-1",
+    ]);
   });
 
   it("orders the board column by column and skips collapsed columns", () => {
-    expect(orderedIds({}, "kanban")).toEqual(["open-1", "child-1", "epic-1", "progress-1", "closed-1"]);
+    expect(orderedIds({}, "kanban")).toEqual(["open-1", "epic-1", "progress-1", "closed-1"]);
+    expect(orderedIds({}, "kanban", ["alpha:epic-1"])).toEqual([
+      "open-1",
+      "epic-1",
+      "child-1",
+      "progress-1",
+      "closed-1",
+    ]);
     const collapsed = buildIssueListModel({
       issues,
       filters: DEFAULT_ISSUE_FILTERS,
@@ -49,6 +70,28 @@ describe("buildIssueListModel", () => {
       collapsedColumns: ["open"],
     });
     expect(collapsed.ordered.map((entry) => entry.id)).toEqual(["progress-1", "closed-1"]);
+  });
+
+  it("keeps a child under its epic on the board even when its own status would not match the tab", () => {
+    const model = buildIssueListModel({
+      issues,
+      filters: { ...DEFAULT_ISSUE_FILTERS, status: "epics" },
+      viewMode: "kanban",
+    });
+    const openColumn = model.columns.find((column) => column.status === "open");
+    expect(openColumn?.cards.map((card) => card.issue.id)).toEqual(["epic-1"]);
+    // The status tab only matched epics, but the child still nests under its epic.
+    expect(openColumn?.cards[0].children.map((child) => child.id)).toEqual(["child-1"]);
+  });
+
+  it("leaves a child on its own when its epic is filtered out", () => {
+    const model = buildIssueListModel({
+      issues,
+      filters: { ...DEFAULT_ISSUE_FILTERS, search: "child-1" },
+      viewMode: "kanban",
+    });
+    expect(model.columns.flatMap((column) => column.cards).map((card) => card.issue.id)).toEqual(["child-1"]);
+    expect(model.epicGroups).toHaveLength(0);
   });
 
   it("searches labels and assignees as well as text", () => {

@@ -2,6 +2,8 @@ import { useState, type JSX } from "react";
 import {
   Ban,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   ChevronsLeftRight,
   ChevronsRightLeft,
   Circle,
@@ -28,7 +30,15 @@ import {
   Stack,
   Text,
 } from "@/components/ui/appPrimitives";
-import { getIssueKey, ISSUE_KEY_ATTRIBUTE, KANBAN_STATUSES, type IStatusGroup } from "@/lib/issueListView";
+import { getEpicChildrenId, isEpicExpanded } from "@/lib/epicExpansion";
+import { ISSUE_STATUS_ICONS } from "@/lib/issueStatusIcons";
+import {
+  getIssueKey,
+  ISSUE_KEY_ATTRIBUTE,
+  KANBAN_STATUSES,
+  type IKanbanCard,
+  type IKanbanColumn,
+} from "@/lib/issueListView";
 import { cn } from "@/lib/utils";
 import type { ISsue, IssueStatus } from "../types";
 
@@ -48,29 +58,108 @@ interface IColumnConfig {
 export type MoveIssueHandler = (issue: ISsue, status: IssueStatus) => void;
 export type SelectBoardIssueHandler = (issue: ISsue) => void;
 export type ToggleColumnHandler = (status: IssueStatus) => void;
+export type ToggleEpicHandler = (issue: ISsue) => void;
 
-interface IKanbanCardProps {
+interface IMoveMenuProps {
+  issue: ISsue;
+  onMoveIssue: MoveIssueHandler;
+}
+
+/** "Move to" for touch and keyboard, which cannot drag a card between columns. */
+function MoveMenu({ issue, onMoveIssue }: IMoveMenuProps): JSX.Element {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger variant="toolbar" size="icon-xs" aria-label={`Move ${issue.id}`}>
+        <Icon icon={MoreHorizontal} size="sm" tone="muted" />
+      </DropdownMenuTrigger>
+      <DropdownMenuPositioner align="end">
+        <DropdownMenuContent width="narrow">
+          {KANBAN_STATUSES.filter((status) => status !== issue.status).map((status) => (
+            <DropdownMenuItem key={status} onClick={() => onMoveIssue(issue, status)}>
+              <Icon icon={COLUMN_CONFIG[status].icon} tone={status} />
+              Move to {COLUMN_CONFIG[status].label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenuPositioner>
+    </DropdownMenu>
+  );
+}
+
+interface IKanbanChildRowProps {
   issue: ISsue;
   isFocused: boolean;
-  isDragging: boolean;
   showProject: boolean;
   onSelectIssue: SelectBoardIssueHandler;
   onMoveIssue?: MoveIssueHandler;
+}
+
+function KanbanChildRow({
+  issue,
+  isFocused,
+  showProject,
+  onSelectIssue,
+  onMoveIssue,
+}: IKanbanChildRowProps): JSX.Element {
+  return (
+    <div className="flex items-center">
+      <button
+        type="button"
+        {...{ [ISSUE_KEY_ATTRIBUTE]: getIssueKey(issue) }}
+        onClick={() => onSelectIssue(issue)}
+        className={cn(
+          "flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-2 py-1.5 text-left outline-none hover:bg-surface/60 focus-visible:ring-2 focus-visible:ring-accent",
+          isFocused && "bg-accent/10",
+        )}
+      >
+        <Icon icon={ISSUE_STATUS_ICONS[issue.status]} tone={issue.status} size="xs" />
+        <span className="shrink-0 font-mono text-[10px] text-muted" title={issue.id}>
+          {issue.id}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-xs text-primary">{issue.title}</span>
+        {showProject && issue.project && <Pill variant="compact">{issue.project}</Pill>}
+      </button>
+      {onMoveIssue && (
+        <span className="pr-1">
+          <MoveMenu issue={issue} onMoveIssue={onMoveIssue} />
+        </span>
+      )}
+    </div>
+  );
+}
+
+interface IKanbanCardProps {
+  card: IKanbanCard;
+  expanded: boolean;
+  isFocused: boolean;
+  isDragging: boolean;
+  showProject: boolean;
+  focusedKey: string | null;
+  onSelectIssue: SelectBoardIssueHandler;
+  onMoveIssue?: MoveIssueHandler;
+  onToggleEpic: ToggleEpicHandler;
   onDragStart: () => void;
   onDragEnd: () => void;
 }
 
 function KanbanCard({
-  issue,
+  card,
+  expanded,
   isFocused,
   isDragging,
   showProject,
+  focusedKey,
   onSelectIssue,
   onMoveIssue,
+  onToggleEpic,
   onDragStart,
   onDragEnd,
 }: IKanbanCardProps): JSX.Element {
+  const { issue, children } = card;
   const keyAttribute = { [ISSUE_KEY_ATTRIBUTE]: getIssueKey(issue) };
+  const hasChildren = children.length > 0;
+  const childrenId = getEpicChildrenId(getIssueKey(issue));
+  const toggleLabel = `${expanded ? "Collapse" : "Expand"} ${issue.id}`;
 
   return (
     <KanbanIssueCard
@@ -109,23 +198,43 @@ function KanbanCard({
           </Stack>
         </Stack>
       </button>
+      {hasChildren && (
+        <div className="border-t border-border/60">
+          <div className="flex items-center gap-1 px-2 py-1">
+            <Button
+              onClick={() => onToggleEpic(issue)}
+              variant="toolbar"
+              size="icon-xs"
+              aria-expanded={expanded}
+              aria-controls={childrenId}
+              aria-label={toggleLabel}
+              title={toggleLabel}
+            >
+              <Icon icon={expanded ? ChevronDown : ChevronRight} size="sm" tone="muted" />
+            </Button>
+            <Text variant="monoMuted">
+              {children.length} {children.length === 1 ? "child" : "children"}
+            </Text>
+          </div>
+          {expanded && (
+            <div id={childrenId} className="flex flex-col border-t border-border/40">
+              {children.map((child) => (
+                <KanbanChildRow
+                  key={getIssueKey(child)}
+                  issue={child}
+                  isFocused={focusedKey === getIssueKey(child)}
+                  showProject={showProject}
+                  onSelectIssue={onSelectIssue}
+                  onMoveIssue={onMoveIssue}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {onMoveIssue && (
         <div className="absolute top-1.5 right-1.5">
-          <DropdownMenu>
-            <DropdownMenuTrigger variant="toolbar" size="icon-xs" aria-label={`Move ${issue.id}`}>
-              <Icon icon={MoreHorizontal} size="sm" tone="muted" />
-            </DropdownMenuTrigger>
-            <DropdownMenuPositioner align="end">
-              <DropdownMenuContent width="narrow">
-                {KANBAN_STATUSES.filter((status) => status !== issue.status).map((status) => (
-                  <DropdownMenuItem key={status} onClick={() => onMoveIssue(issue, status)}>
-                    <Icon icon={COLUMN_CONFIG[status].icon} tone={status} />
-                    Move to {COLUMN_CONFIG[status].label}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenuPositioner>
-          </DropdownMenu>
+          <MoveMenu issue={issue} onMoveIssue={onMoveIssue} />
         </div>
       )}
     </KanbanIssueCard>
@@ -133,9 +242,12 @@ function KanbanCard({
 }
 
 interface IKanbanBoardProps {
-  columns: IStatusGroup[];
+  columns: IKanbanColumn[];
   collapsedColumns: readonly IssueStatus[];
   onToggleColumn: ToggleColumnHandler;
+  /** Keys of epics that show their children; every other epic is collapsed. */
+  expandedEpics: readonly string[];
+  onToggleEpic: ToggleEpicHandler;
   focusedKey: string | null;
   showProject: boolean;
   onSelectIssue: SelectBoardIssueHandler;
@@ -147,6 +259,8 @@ export function KanbanBoard({
   columns,
   collapsedColumns,
   onToggleColumn,
+  expandedEpics,
+  onToggleEpic,
   focusedKey,
   showProject,
   onSelectIssue,
@@ -208,7 +322,7 @@ export function KanbanBoard({
                 <Stack variant="kanbanColumnRail">
                   {toggle}
                   <Icon icon={icon} tone={column.status} />
-                  <Text variant="monoMuted">{column.issues.length}</Text>
+                  <Text variant="monoMuted">{column.cards.length}</Text>
                   <span className="text-xs font-medium text-secondary [writing-mode:vertical-rl]">{label}</span>
                 </Stack>
               ) : (
@@ -218,25 +332,28 @@ export function KanbanBoard({
                     <Text variant="navTitleStrong" wrap="truncate">
                       {label}
                     </Text>
-                    <Text variant="kanbanCount">{column.issues.length}</Text>
+                    <Text variant="kanbanCount">{column.cards.length}</Text>
                     {toggle}
                   </Stack>
                   <ScrollArea layout="fill">
                     <Stack variant="kanbanColumnContent">
-                      {column.issues.map((issue) => (
+                      {column.cards.map((card) => (
                         <KanbanCard
-                          key={getIssueKey(issue)}
-                          issue={issue}
-                          isFocused={focusedKey === getIssueKey(issue)}
-                          isDragging={draggedIssue?.id === issue.id}
+                          key={getIssueKey(card.issue)}
+                          card={card}
+                          expanded={isEpicExpanded(expandedEpics, getIssueKey(card.issue))}
+                          isFocused={focusedKey === getIssueKey(card.issue)}
+                          isDragging={draggedIssue?.id === card.issue.id}
                           showProject={showProject}
+                          focusedKey={focusedKey}
                           onSelectIssue={onSelectIssue}
                           onMoveIssue={onMoveIssue}
-                          onDragStart={() => setDraggedIssue(issue)}
+                          onToggleEpic={onToggleEpic}
+                          onDragStart={() => setDraggedIssue(card.issue)}
                           onDragEnd={endDrag}
                         />
                       ))}
-                      {column.issues.length === 0 && (
+                      {column.cards.length === 0 && (
                         <Text as="div" variant={isDropTarget ? "kanbanDropHint" : "kanbanEmpty"}>
                           {isDropTarget ? "Drop here" : "No issues"}
                         </Text>

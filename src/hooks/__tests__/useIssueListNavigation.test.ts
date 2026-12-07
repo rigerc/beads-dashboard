@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, useMemo } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { jsx } from "react/jsx-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -68,5 +68,64 @@ describe("useIssueListNavigation", () => {
       expect(press("j", modifiers).defaultPrevented).toBe(false);
     }
     expect(document.activeElement).toBe(document.body);
+  });
+});
+
+const epic = { id: "E-1", project: "alpha" } as ISsue;
+const child = { id: "E-2", project: "alpha", parent: "E-1" } as ISsue;
+const onToggle = vi.fn();
+let expanded = false;
+
+function EpicProbe() {
+  const toggling = useMemo(
+    () => ({
+      canToggle: (issue: ISsue) => issue.id === "E-1",
+      isExpanded: () => expanded,
+      onToggle,
+    }),
+    [],
+  );
+  const { containerRef } = useIssueListNavigation([epic, child], onOpen, toggling);
+  return jsx("div", {
+    ref: containerRef,
+    children: [epic, child].map((issue) =>
+      jsx("button", { [ISSUE_KEY_ATTRIBUTE]: getIssueKey(issue), children: issue.id }, issue.id),
+    ),
+  });
+}
+
+describe("useIssueListNavigation and epics", () => {
+  beforeEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    expanded = false;
+    onToggle.mockReset();
+    container = document.body.appendChild(document.createElement("div"));
+    root = createRoot(container);
+    act(() => root.render(jsx(EpicProbe, {})));
+  });
+
+  it("expands with → and collapses a child's epic with ←", () => {
+    press("j");
+    expect(document.activeElement?.textContent).toBe("E-1");
+
+    press("ArrowRight");
+    expect(onToggle).toHaveBeenCalledWith(epic);
+
+    expanded = true;
+    press("j");
+    expect(document.activeElement?.textContent).toBe("E-2");
+
+    press("ArrowLeft");
+    expect(onToggle).toHaveBeenCalledTimes(2);
+    expect(onToggle).toHaveBeenLastCalledWith(epic);
+    expect(document.activeElement?.textContent).toBe("E-1");
+  });
+
+  it("leaves → and ← alone when there is no epic to toggle", () => {
+    expect(press("ArrowRight").defaultPrevented).toBe(false);
+    expect(press("ArrowLeft").defaultPrevented).toBe(false);
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(press("ArrowLeft", { ctrlKey: true }).defaultPrevented).toBe(false);
   });
 });

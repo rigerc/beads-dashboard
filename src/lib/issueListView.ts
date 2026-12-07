@@ -1,4 +1,5 @@
 import type { IEpicProgress, IIssueListFilters, ISsue, IssueSort, IssueStatus, StatusFilter, ViewMode } from "../types";
+import { isEpicExpanded } from "./epicExpansion";
 import { matchesStatusFilter } from "./issueFilters";
 
 export const DEFAULT_ISSUE_FILTERS: IIssueListFilters = {
@@ -46,6 +47,17 @@ export interface IStatusGroup {
   issues: ISsue[];
 }
 
+/** One card on the board: an epic carries the children nested under it. */
+export interface IKanbanCard {
+  issue: ISsue;
+  children: ISsue[];
+}
+
+export interface IKanbanColumn {
+  status: IssueStatus;
+  cards: IKanbanCard[];
+}
+
 export interface IIssueListModel {
   /** Issues passing every filter. */
   filtered: ISsue[];
@@ -56,7 +68,7 @@ export interface IIssueListModel {
   /** Plain rows; filled for list views with any other status filter. */
   rows: ISsue[];
   /** One group per board column, empty ones included; filled for the board. */
-  columns: IStatusGroup[];
+  columns: IKanbanColumn[];
   /** Every issue in the order it appears on screen, each once. Keyboard navigation follows this. */
   ordered: ISsue[];
   epicProgressById: Map<string, IEpicProgress>;
@@ -68,6 +80,8 @@ export interface IBuildIssueListOptions {
   viewMode: ViewMode;
   /** Board columns whose cards are hidden. */
   collapsedColumns?: readonly IssueStatus[];
+  /** Keys of epics that show their children; every other epic is collapsed. */
+  expandedEpics?: readonly string[];
   now?: Date;
 }
 
@@ -151,6 +165,7 @@ export function buildIssueListModel({
   filters,
   viewMode,
   collapsedColumns = [],
+  expandedEpics = [],
   now = new Date(),
 }: IBuildIssueListOptions): IIssueListModel {
   const childrenByParent = groupChildren(issues);
@@ -167,6 +182,16 @@ export function buildIssueListModel({
     issues.filter((issue) => matchesStatusFilter(issue, filters.status, now) && matchesRefinements(issue, filters)),
     filters.sort,
   );
+  const childrenOf = (epic: ISsue): ISsue[] =>
+    sortIssueList(
+      (childrenByParent.get(getIssueKey(epic)) ?? []).filter((child) => matchesRefinements(child, filters)),
+      filters.sort,
+    );
+  /** True for epics and for children whose epic is not one of `displayedEpicKeys`. */
+  const isTopLevel = (issue: ISsue, displayedEpicKeys: ReadonlySet<string>): boolean =>
+    issue.issue_type === "epic" || !issue.parent || !displayedEpicKeys.has(getIssueKey({ ...issue, id: issue.parent }));
+  const isExpanded = (issue: ISsue): boolean => isEpicExpanded(expandedEpics, getIssueKey(issue));
+
   const model: IIssueListModel = {
     filtered,
     epicGroups: [],
@@ -178,13 +203,20 @@ export function buildIssueListModel({
   };
 
   if (viewMode === "kanban") {
+    const displayedEpicKeys = new Set(filtered.filter((issue) => issue.issue_type === "epic").map(getIssueKey));
     model.columns = KANBAN_STATUSES.map((status) => ({
       status,
-      issues: filtered.filter((issue) => issue.status === status),
+      cards: filtered
+        .filter((issue) => issue.status === status && isTopLevel(issue, displayedEpicKeys))
+        .map((issue) => ({ issue, children: issue.issue_type === "epic" ? childrenOf(issue) : [] })),
     }));
-    model.ordered = model.columns
-      .filter((column) => !collapsedColumns.includes(column.status))
-      .flatMap((column) => column.issues);
+    model.ordered = uniqueByKey(
+      model.columns
+        .filter((column) => !collapsedColumns.includes(column.status))
+        .flatMap((column) =>
+          column.cards.flatMap((card) => [card.issue, ...(isExpanded(card.issue) ? card.children : [])]),
+        ),
+    );
     return model;
   }
 
@@ -196,21 +228,11 @@ export function buildIssueListModel({
 
   model.epicGroups = filtered
     .filter((issue) => issue.issue_type === "epic")
-    .map((epic) => ({
-      epic,
-      children: sortIssueList(
-        (childrenByParent.get(getIssueKey(epic)) ?? []).filter((child) => matchesRefinements(child, filters)),
-        filters.sort,
-      ),
-    }));
+    .map((epic) => ({ epic, children: childrenOf(epic) }));
 
   // Children are shown under their epic; keep them out of the standalone status sections.
   const displayedEpicKeys = new Set(model.epicGroups.map((group) => getIssueKey(group.epic)));
-  const standalone = filtered.filter(
-    (issue) =>
-      issue.issue_type !== "epic" &&
-      (!issue.parent || !displayedEpicKeys.has(getIssueKey({ ...issue, id: issue.parent }))),
-  );
+  const standalone = filtered.filter((issue) => issue.issue_type !== "epic" && isTopLevel(issue, displayedEpicKeys));
 
   if (filters.status === "all") {
     model.sections = SECTION_STATUSES.map((status) => ({
@@ -220,7 +242,7 @@ export function buildIssueListModel({
   }
 
   model.ordered = uniqueByKey([
-    ...model.epicGroups.flatMap((group) => [group.epic, ...group.children]),
+    ...model.epicGroups.flatMap((group) => [group.epic, ...(isExpanded(group.epic) ? group.children : [])]),
     ...model.sections.flatMap((section) => section.issues),
   ]);
   return model;

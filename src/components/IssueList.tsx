@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type JSX } from "react";
-import { List, LayoutList, Columns3, Menu, Shapes, Tag, X } from "lucide-react";
+import { List, LayoutList, Columns3, Menu, Shapes, Tag, X, ChevronDown, ChevronRight } from "lucide-react";
 import type {
   ICreateChildRequest,
   IEpicProgress,
@@ -14,8 +14,15 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Icon, Panel, SearchInput, Stack, StatusCount, Text } from "@/components/ui/appPrimitives";
 import { ScrollArea } from "@/components/ui/ScrollArea";
-import { useIssueListNavigation } from "@/hooks/useIssueListNavigation";
+import { useIssueListNavigation, type IEpicToggleOptions } from "@/hooks/useIssueListNavigation";
 import { useStoredValue } from "@/hooks/useStoredValue";
+import {
+  EXPANDED_EPICS_KEY,
+  getEpicChildrenId,
+  isEpicExpanded,
+  parseExpandedEpics,
+  toggleExpandedEpic,
+} from "@/lib/epicExpansion";
 import { matchesStatusFilter } from "@/lib/issueFilters";
 import {
   buildIssueListModel,
@@ -113,6 +120,29 @@ function parseCollapsedColumns(stored: string | null): IssueStatus[] {
 
 type SelectListIssueHandler = (issue: ISsue) => void;
 
+interface IEpicDisclosure {
+  expanded: boolean;
+  label: string;
+  controls: string;
+  onToggle: () => void;
+}
+
+function EpicDisclosure({ expanded, label, controls, onToggle }: IEpicDisclosure): JSX.Element {
+  return (
+    <Button
+      onClick={onToggle}
+      variant="toolbar"
+      size="icon-xs"
+      aria-expanded={expanded}
+      aria-controls={controls}
+      aria-label={label}
+      title={label}
+    >
+      <Icon icon={expanded ? ChevronDown : ChevronRight} size="sm" tone="muted" />
+    </Button>
+  );
+}
+
 interface IIssueRowsProps {
   issues: ISsue[];
   viewMode: ViewMode;
@@ -120,10 +150,54 @@ interface IIssueRowsProps {
   showProject: boolean;
   epicProgressById: Map<string, IEpicProgress>;
   onSelectIssue: SelectListIssueHandler;
+  /** Reserve a gutter for epic chevrons; grouped views always do so rows line up. */
+  gutter?: boolean;
+  /** Set when the rows are a single epic that can show its children. */
+  disclosure?: IEpicDisclosure;
+}
+
+interface IIssueRowItemProps {
+  issue: ISsue;
+  disclosure?: IEpicDisclosure;
+  viewMode: ViewMode;
+  focusedKey: string | null;
+  showProject: boolean;
+  epicProgressById: Map<string, IEpicProgress>;
+  onSelectIssue: SelectListIssueHandler;
+}
+
+function IssueRowItem({
+  issue,
+  disclosure,
+  viewMode,
+  focusedKey,
+  showProject,
+  epicProgressById,
+  onSelectIssue,
+}: IIssueRowItemProps): JSX.Element {
+  return (
+    <div className="flex w-full items-stretch">
+      <span className="flex w-6 shrink-0 items-start justify-center pt-1.5">
+        {disclosure && <EpicDisclosure {...disclosure} />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <IssueRow
+          issue={issue}
+          viewMode={viewMode}
+          showProject={showProject}
+          onClick={() => onSelectIssue(issue)}
+          isFocused={focusedKey === getIssueKey(issue)}
+          epicProgress={epicProgressById.get(getIssueKey(issue))}
+        />
+      </div>
+    </div>
+  );
 }
 
 function IssueRows({
   issues,
+  gutter = false,
+  disclosure,
   viewMode,
   focusedKey,
   showProject,
@@ -132,32 +206,58 @@ function IssueRows({
 }: IIssueRowsProps): JSX.Element {
   return (
     <>
-      {issues.map((issue) => (
-        <IssueRow
-          key={getIssueKey(issue)}
-          issue={issue}
-          viewMode={viewMode}
-          showProject={showProject}
-          onClick={() => onSelectIssue(issue)}
-          isFocused={focusedKey === getIssueKey(issue)}
-          epicProgress={epicProgressById.get(getIssueKey(issue))}
-        />
-      ))}
+      {issues.map((issue) =>
+        gutter ? (
+          <IssueRowItem
+            key={getIssueKey(issue)}
+            issue={issue}
+            disclosure={disclosure}
+            viewMode={viewMode}
+            focusedKey={focusedKey}
+            showProject={showProject}
+            epicProgressById={epicProgressById}
+            onSelectIssue={onSelectIssue}
+          />
+        ) : (
+          <IssueRow
+            key={getIssueKey(issue)}
+            issue={issue}
+            viewMode={viewMode}
+            showProject={showProject}
+            onClick={() => onSelectIssue(issue)}
+            isFocused={focusedKey === getIssueKey(issue)}
+            epicProgress={epicProgressById.get(getIssueKey(issue))}
+          />
+        ),
+      )}
     </>
   );
 }
 
-interface IEpicGroupRowsProps extends Omit<IIssueRowsProps, "issues"> {
+interface IEpicGroupRowsProps extends Omit<IIssueRowsProps, "issues" | "disclosure" | "gutter"> {
   group: IEpicGroup;
+  expanded: boolean;
+  onToggleEpic: (issue: ISsue) => void;
 }
 
-function EpicGroupRows({ group, ...rowProps }: IEpicGroupRowsProps): JSX.Element {
+function EpicGroupRows({ group, expanded, onToggleEpic, ...rowProps }: IEpicGroupRowsProps): JSX.Element {
+  const childrenId = getEpicChildrenId(getIssueKey(group.epic));
+  const hasChildren = group.children.length > 0;
+  const disclosure: IEpicDisclosure | undefined = hasChildren
+    ? {
+        expanded,
+        controls: childrenId,
+        label: `${expanded ? "Collapse" : "Expand"} ${group.epic.id}`,
+        onToggle: () => onToggleEpic(group.epic),
+      }
+    : undefined;
+
   return (
     <Stack>
-      <IssueRows {...rowProps} issues={[group.epic]} />
-      {group.children.length > 0 && (
-        <div className="ml-3 border-l border-border/60">
-          <IssueRows {...rowProps} issues={group.children} />
+      <IssueRows {...rowProps} gutter issues={[group.epic]} disclosure={disclosure} />
+      {hasChildren && (
+        <div id={childrenId} hidden={!expanded} className="ml-3 border-l border-border/60">
+          <IssueRows {...rowProps} gutter issues={group.children} />
         </div>
       )}
     </Stack>
@@ -206,6 +306,7 @@ export function IssueList({
   const [ownFilters, setOwnFilters] = useState(DEFAULT_ISSUE_FILTERS);
   const [ownViewMode, setOwnViewMode] = useState<ViewMode>("compact");
   const [collapsedColumns, setCollapsedColumns] = useStoredValue(COLLAPSED_COLUMNS_KEY, parseCollapsedColumns);
+  const [expandedEpics, setExpandedEpics] = useStoredValue(EXPANDED_EPICS_KEY, parseExpandedEpics);
   const filters = controlledFilters ?? ownFilters;
   const viewMode = controlledViewMode ?? ownViewMode;
 
@@ -231,8 +332,8 @@ export function IssueList({
   const allLabels = useMemo(() => Array.from(new Set(issues.flatMap((issue) => issue.labels ?? []))), [issues]);
   const allTypes = useMemo(() => Array.from(new Set(issues.map((issue) => issue.issue_type))), [issues]);
   const model = useMemo(
-    () => buildIssueListModel({ issues, filters, viewMode, collapsedColumns }),
-    [issues, filters, viewMode, collapsedColumns],
+    () => buildIssueListModel({ issues, filters, viewMode, collapsedColumns, expandedEpics }),
+    [issues, filters, viewMode, collapsedColumns, expandedEpics],
   );
   const statusCounts = useMemo(
     () =>
@@ -242,9 +343,36 @@ export function IssueList({
     [issues],
   );
 
+  const toggleEpic = useCallback(
+    (issue: ISsue) => {
+      setExpandedEpics(toggleExpandedEpic(expandedEpics, getIssueKey(issue)));
+    },
+    [expandedEpics, setExpandedEpics],
+  );
+  const expandableEpicKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const group of model.epicGroups) {
+      if (group.children.length > 0) keys.add(getIssueKey(group.epic));
+    }
+    for (const column of model.columns) {
+      for (const card of column.cards) {
+        if (card.children.length > 0) keys.add(getIssueKey(card.issue));
+      }
+    }
+    return keys;
+  }, [model]);
+  const epicToggling = useMemo<IEpicToggleOptions>(
+    () => ({
+      canToggle: (issue) => expandableEpicKeys.has(getIssueKey(issue)),
+      isExpanded: (issue) => isEpicExpanded(expandedEpics, getIssueKey(issue)),
+      onToggle: toggleEpic,
+    }),
+    [expandableEpicKeys, expandedEpics, toggleEpic],
+  );
+
   const orderedIssues = useMemo(() => (isLoading ? [] : model.ordered), [isLoading, model]);
   const openIssue = useCallback((issue: ISsue) => onSelectIssue(issue), [onSelectIssue]);
-  const { focusedKey, containerRef } = useIssueListNavigation(orderedIssues, openIssue);
+  const { focusedKey, containerRef } = useIssueListNavigation(orderedIssues, openIssue, epicToggling);
 
   const showProject = selectedProject === null;
   const rowProps = {
@@ -296,7 +424,13 @@ export function IssueList({
               <Text variant="monoMuted"> {model.epicGroups.length}</Text>
             </Panel>
             {model.epicGroups.map((group) => (
-              <EpicGroupRows key={getIssueKey(group.epic)} {...rowProps} group={group} />
+              <EpicGroupRows
+                key={getIssueKey(group.epic)}
+                {...rowProps}
+                group={group}
+                expanded={isEpicExpanded(expandedEpics, getIssueKey(group.epic))}
+                onToggleEpic={toggleEpic}
+              />
             ))}
           </Stack>
         )}
@@ -306,7 +440,7 @@ export function IssueList({
               <Text variant={SECTION_LABEL_VARIANTS[section.status]}>{STATUS_LABELS[section.status]}</Text>
               <Text variant="monoMuted"> {section.issues.length}</Text>
             </Panel>
-            <IssueRows {...rowProps} issues={section.issues} />
+            <IssueRows {...rowProps} gutter issues={section.issues} />
           </Stack>
         ))}
       </Stack>
@@ -328,6 +462,8 @@ export function IssueList({
           columns={model.columns}
           collapsedColumns={collapsedColumns}
           onToggleColumn={toggleColumn}
+          expandedEpics={expandedEpics}
+          onToggleEpic={toggleEpic}
           focusedKey={focusedKey}
           showProject={showProject}
           onSelectIssue={onSelectIssue}

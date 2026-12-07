@@ -28,6 +28,8 @@ const SHORTCUT_GROUPS: IShortcutGroup[] = [
       { keys: ["j", "↓"], description: "Next issue" },
       { keys: ["k", "↑"], description: "Previous issue" },
       { keys: ["Enter", "o"], description: "Open the focused issue" },
+      { keys: ["→"], description: "Expand the focused epic" },
+      { keys: ["←"], description: "Collapse the focused epic" },
     ],
   },
   {

@@ -1,0 +1,201 @@
+# Plan: expanding epics to show their children
+
+Status: proposed
+Scope: issue list (compact and comfortable) plus Kanban board. Issue detail panel unchanged.
+
+## Behaviour
+
+- In the **All** and **Epics** list views an epic with children starts **collapsed**: only the epic row
+  is shown, with a disclosure chevron and its progress indicator.
+- Clicking the chevron (or `→` on the focused epic) reveals the indented children; `←` collapses them.
+  Clicking the epic row still opens the epic's detail panel.
+- The expanded/collapsed choice is remembered per browser and shared between the list and the board,
+  the same way Kanban column collapse is remembered today.
+- On the **Kanban** board an epic card carries the same disclosure control. Expanding it shows its
+  child issues _inside_ the epic card, each with its real status, priority and **Move to** menu. Child
+  cards no longer occupy their own columns while their epic is displayed.
+- Status tabs keep today's meaning: epic children ignore the status tab, so a closed child of a
+  displayed epic is still visible inside it. Children whose epic is filtered out (different project,
+  status filter excludes the epic, search/type/label filter excludes the epic) stay standalone rows or
+  cards, as they do now.
+- Epics without children get no chevron and no progress indicator (already the case for progress).
+
+## Decisions
+
+| Decision       | Choice                                                                                |
+| -------------- | ------------------------------------------------------------------------------------- |
+| Default state  | Collapsed                                                                             |
+| Views affected | List (compact/comfortable) and Kanban                                                 |
+| Persistence    | `localStorage`, key `expandedEpics`, values are `project:id` issue keys               |
+| URL            | No new parameter; expansion is a per-browser preference like `kanbanCollapsedColumns` |
+| Nesting depth  | One level (epic → direct children), matching today's grouping                         |
+| Detail panel   | Unchanged                                                                             |
+
+Expansion is stored as the set of _expanded_ keys so the stored payload stays small with the collapsed
+default. The key is the existing `getIssueKey()` form (`${project}:${id}`), so epics with the same ID in
+different projects are independent, and stale keys for removed projects are harmless.
+
+## Data model — `src/lib/issueListView.ts`
+
+- Add `expandedEpics?: readonly string[]` to `IBuildIssueListOptions`.
+- Add `isEpicExpanded(expanded, key)` and `getEpicToggleKey(issue)` helpers (or keep them in the new
+  `epicExpansion.ts`, see below) so the model and components agree on the key format.
+- `epicGroups` keeps the full child list (progress, counts and the board all need it).
+- `ordered` must list **only visible rows**: epics, then children of expanded epics, then sections.
+  This keeps `j`/`k` navigation on screen and prevents focusing `hidden` rows.
+- Replace `columns: IStatusGroup[]` with a board-specific shape:
+
+  ```ts
+  interface IKanbanCard {
+    issue: ISsue;
+    children: ISsue[];
+  }
+  interface IKanbanColumn {
+    status: IssueStatus;
+    cards: IKanbanCard[];
+  }
+  ```
+
+  - Top-level cards are epics plus orphan issues (children whose epic is not displayed).
+  - `children` is `childrenByParent.get(epic)` filtered with `matchesRefinements` and sorted with the
+    active sort, ignoring the status tab — exactly what the list already does.
+  - `ordered` becomes: each non-collapsed column, then each card's issue and, when that epic is
+    expanded, its children.
+
+No server changes are needed: `bd list --json --all` already returns `parent` for every issue and
+`server/db.ts` normalises it, so grouping stays client-side.
+
+## New module — `src/lib/epicExpansion.ts`
+
+Small, testable helpers shared by the list and the board:
+
+```ts
+export const EXPANDED_EPICS_KEY = "expandedEpics";
+export function parseExpandedEpics(stored: string | null): string[];
+export function toggleExpandedEpic(expanded: readonly string[], key: string): string[];
+```
+
+`parseExpandedEpics` returns `[]` for missing, malformed or non-array JSON, drops non-string entries,
+deduplicates, and is stable. Unit tests cover each case.
+
+## Components
+
+### `IssueRow`
+
+Unchanged. The chevron is a sibling of the row rather than a child of it: nesting a button inside the
+row's `Button` would be invalid HTML and break keyboard and screen-reader semantics.
+
+`IssueList` renders every row in a grouped view inside a narrow gutter (`flex` wrapper, 24 px) with a
+`ChevronRight`/`ChevronDown` toolbar button (`aria-expanded`, `aria-controls`, `title`/`aria-label`
+such as `Expand GAMMA-301`) in the epic's slot. The row button keeps `data-issue-key`; the wrapper does
+not, so navigation and focus queries are unchanged. Rows in flat status tabs have no gutter.
+
+Trade-off: grouped views (All/Epics) sit 24 px further right than flat status tabs. Every row in those
+views shares the gutter, so rows within a view stay aligned.
+
+### `IssueList`
+
+- `const [expandedEpics, setExpandedEpics] = useStoredValue(EXPANDED_EPICS_KEY, parseExpandedEpics);`
+- Pass `expandedEpics` to `buildIssueListModel` and to `KanbanBoard`.
+- `toggleEpic(issue)` calls `setExpandedEpics(toggleExpandedEpic(expandedEpics, getIssueKey(issue)))`.
+- `EpicGroupRows` passes `disclosure` to the epic row and renders the children container with a stable
+  `id` (for `aria-controls`) and the `hidden` attribute when collapsed. Keeping the children mounted
+  behind `hidden` makes `aria-controls` valid and keeps browser `hidden` semantics (not focusable);
+  the rendered row count is still small for typical projects. If profiling shows a problem, render
+  children only when expanded and drop `aria-controls`.
+- Section header: keep the epic count. Optional follow-up: an **Expand all / Collapse all** control.
+- Keep `renderListBody`'s existing branch: status tabs other than `all` and `epics` stay flat and show
+  no chevrons.
+
+### `useIssueListNavigation`
+
+Extend with optional epic-toggling callbacks:
+
+```ts
+interface IEpicToggling {
+  canToggle: (issue: ISsue) => boolean;
+  isExpanded: (issue: ISsue) => boolean;
+  onToggle: (issue: ISsue) => void;
+}
+```
+
+- `ArrowRight` expands the focused epic when collapsed; `ArrowLeft` collapses it when expanded.
+  Arrow keys are currently unused, so nothing is taken away.
+- When collapsing, if focus is on a child (possible via Tab), move focus to its epic row instead of
+  leaving focus on a `hidden` element.
+- `j`/`k`/`↑`/`↓`, `o`/`Enter` and `Esc` keep working as today.
+
+### `KanbanBoard`
+
+- Accept `columns: IKanbanColumn[]`, `expandedEpics`, `onToggleEpic`.
+- `KanbanCard` renders the epic header with a small disclosure button when `children.length > 0`,
+  then, when expanded, a nested list of child rows. Each child row shows status icon/badge, ID, title,
+  priority, the project pill (only in All Projects) and its own **Move to** menu.
+- Child rows are clickable/focusable with `data-issue-key` so keyboard navigation reaches them.
+  Dragging stays on top-level cards in this iteration; a nested child is moved with **Move to**.
+- Column header counts top-level cards only (an epic counts once regardless of children). Empty-column
+  and drop-target behaviour is unchanged.
+
+## Keyboard help
+
+Add a row to `src/components/ShortcutHelpDialog.tsx`:
+
+- `→` — Expand epic
+- `←` — Collapse epic
+
+## Tests
+
+Unit (`vitest`, `bun run test:unit`):
+
+- `src/lib/__tests__/issueListView.test.ts`
+  - collapsed by default: `ordered` excludes epic children;
+  - `expandedEpics` includes them again in epic → children order;
+  - kanban: top-level cards are epics + orphans, child cards nest, collapsed epic children are skipped;
+  - child still shown when its own status would not match the tab;
+  - collapsed kanban columns still drop their cards from `ordered`.
+- New `src/lib/__tests__/epicExpansion.test.ts` for the parser and toggle.
+- `src/hooks/__tests__/useIssueListNavigation.test.ts` for `→`/`←`, including focus moving from a
+  collapsed child to its epic.
+
+Component (`Storybook` play tests, run by `bun run test`):
+
+- Update `IssueList` → `EpicGrouping`: children hidden initially, `Expand GAMMA-301` reveals them,
+  `Collapse` hides them, `aria-expanded` flips, and the progress indicator stays on the epic row.
+- Add a Kanban epic story: nested children appear after expanding and disappear after collapsing.
+- Add an `IssueRow` story for the disclosure control.
+- Add `beforeEach` at the meta level to clear `localStorage.expandedEpics`, so expanded state in one
+  story cannot leak into another.
+
+Verification: `bun run test`, `bun run test:server` (unchanged but part of the gate), then
+`bun run validate` before claiming completion.
+
+## Documentation
+
+- `README.md` feature bullet: epic children expand/collapse in the list and board, remembered per
+  browser. Extend the epic paragraph in **Usage** with the chevron, arrow keys and persistence.
+- `ShortcutHelpDialog` entries above.
+- `AGENTS.md` conventions: expansion lives in `epicExpansion.ts` / key `expandedEpics`;
+  `buildIssueListModel().ordered` must always match the rows actually on screen.
+
+## Risks and edge cases
+
+- **Behaviour change:** children are hidden by default in All/Epics and on the board. This is the
+  requested default, but it changes what existing users see on first load.
+- **Board semantics:** when an epic is displayed, its children no longer appear in their own status
+  columns. This is the largest UX change; document it in the README and reconsider if feedback says
+  status columns must remain exhaustive.
+- **Search:** typing a child's title still finds it. If the epic itself does not match the filters, the
+  child renders standalone exactly as today; expansion does not hide search results.
+- **Filters:** the chevron appears only when there are children left after search/label/type filters;
+  progress still reflects all children, as today.
+- **Deep links:** `?issue=…` opens the detail panel and is unaffected by expansion state.
+- **Nested epics (grandchildren):** unchanged pre-existing limitation — the model groups only direct
+  children. Call this out if a future request needs recursive trees.
+- **Storybook storage:** handled by the meta-level `beforeEach`.
+
+## Sequencing
+
+1. `epicExpansion.ts` + model changes + unit tests (no UI change yet; pass `expandedEpics` explicitly).
+2. List: `IssueRow` disclosure, `IssueList` persistence and grouping, navigation arrows, stories.
+3. Kanban: card nesting, column model switch, keyboard order, stories.
+4. README, shortcut help, AGENTS convention; `bun run validate`.

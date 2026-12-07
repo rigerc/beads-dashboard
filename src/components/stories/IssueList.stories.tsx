@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
+import { EXPANDED_EPICS_KEY } from "@/lib/epicExpansion";
 import { dashboardStoryFixtures } from "@/stories/dashboardStoryFixtures";
 import { IssueList } from "../IssueList";
 
@@ -9,6 +10,10 @@ const meta: Meta<typeof IssueList> = {
   title: "beads-dashboard/components/IssueList",
   parameters: {
     layout: "fullscreen",
+  },
+  // Each story starts from the default: every epic collapsed.
+  beforeEach: () => {
+    window.localStorage.removeItem(EXPANDED_EPICS_KEY);
   },
 };
 
@@ -115,12 +120,47 @@ export const EpicGrouping: Story = {
     const canvas = within(canvasElement);
 
     await expect(canvas.getByText("Ship the release notes epic")).toBeVisible();
+    await expect(canvas.getByText("1/2")).toBeVisible();
+
+    // Epics start collapsed; the chevron reveals their children.
+    await expect(canvas.getByText("Draft release notes")).not.toBeVisible();
+    const expand = canvas.getByRole("button", { name: "Expand GAMMA-301" });
+    await expect(expand).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(expand);
     await expect(canvas.getByText("Draft release notes")).toBeVisible();
     await expect(canvas.getByText("Review release notes")).toBeVisible();
-    await expect(canvas.getByText("1/2")).toBeVisible();
+
+    const collapse = canvas.getByRole("button", { name: "Collapse GAMMA-301" });
+    await expect(collapse).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(collapse);
+    await expect(canvas.getByText("Draft release notes")).not.toBeVisible();
 
     await userEvent.click(canvas.getByRole("button", { name: /Epics/i }));
     await expect(canvas.queryByText("No issues found")).not.toBeInTheDocument();
+    await expect(canvas.getByText("Ship the release notes epic")).toBeVisible();
+  },
+};
+
+export const EpicGroupingKanban: Story = {
+  args: {
+    issues: dashboardStoryFixtures.epicIssues,
+    selectedProject: null,
+    viewMode: "kanban",
+    onSelectIssue: fn(),
+    onFiltersChange: fn(),
+    onViewModeChange: fn(),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(canvas.getByText("Ship the release notes epic")).toBeVisible();
+    await expect(canvas.queryByText("Draft release notes")).not.toBeInTheDocument();
+
+    await userEvent.click(canvas.getByRole("button", { name: "Expand GAMMA-301" }));
+    await expect(canvas.getByText("Draft release notes")).toBeVisible();
     await expect(canvas.getByText("Review release notes")).toBeVisible();
+
+    await userEvent.click(canvas.getByRole("button", { name: "Collapse GAMMA-301" }));
+    await expect(canvas.queryByText("Draft release notes")).not.toBeInTheDocument();
   },
 };
