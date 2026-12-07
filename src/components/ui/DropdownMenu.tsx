@@ -14,20 +14,20 @@ export function DropdownMenuPortal({ ...props }: MenuPrimitive.Portal.Props) {
   return <MenuPrimitive.Portal data-slot="dropdown-menu-portal" {...props} />;
 }
 
-type DropdownMenuTriggerProps = Omit<MenuPrimitive.Trigger.Props, "className" | "style"> &
-  VariantProps<typeof buttonVariants>;
+type DropdownMenuTriggerProps = Omit<MenuPrimitive.Trigger.Props, "style"> & VariantProps<typeof buttonVariants>;
 
 export function DropdownMenuTrigger({
   variant,
   size,
   isActive,
   tone,
+  className,
   ...props
 }: DropdownMenuTriggerProps): React.JSX.Element {
   return (
     <MenuPrimitive.Trigger
       data-slot="dropdown-menu-trigger"
-      className={cn(buttonVariants({ variant, size, isActive, tone }))}
+      className={cn(buttonVariants({ variant, size, isActive, tone }), className)}
       {...props}
     />
   );
@@ -96,7 +96,12 @@ interface IDropdownMenuItemProps extends Omit<MenuPrimitive.Item.Props, "classNa
   selected?: boolean;
 }
 
-export function DropdownMenuItem({ inset, variant = "default", selected = false, ...props }: IDropdownMenuItemProps): React.JSX.Element {
+export function DropdownMenuItem({
+  inset,
+  variant = "default",
+  selected = false,
+  ...props
+}: IDropdownMenuItemProps): React.JSX.Element {
   return (
     <MenuPrimitive.Item
       data-slot="dropdown-menu-item"
@@ -113,7 +118,11 @@ export function DropdownMenuItem({ inset, variant = "default", selected = false,
 
 type DropdownMenuCheckboxItemProps = Omit<MenuPrimitive.CheckboxItem.Props, "className" | "style">;
 
-export function DropdownMenuCheckboxItem({ children, checked, ...props }: DropdownMenuCheckboxItemProps): React.JSX.Element {
+export function DropdownMenuCheckboxItem({
+  children,
+  checked,
+  ...props
+}: DropdownMenuCheckboxItemProps): React.JSX.Element {
   return (
     <MenuPrimitive.CheckboxItem
       data-slot="dropdown-menu-checkbox-item"
@@ -173,11 +182,7 @@ type DropdownMenuSeparatorProps = Omit<MenuPrimitive.Separator.Props, "className
 
 export function DropdownMenuSeparator({ ...props }: DropdownMenuSeparatorProps): React.JSX.Element {
   return (
-    <MenuPrimitive.Separator
-      data-slot="dropdown-menu-separator"
-      className="bg-border -mx-1 my-1 h-px"
-      {...props}
-    />
+    <MenuPrimitive.Separator data-slot="dropdown-menu-separator" className="bg-border -mx-1 my-1 h-px" {...props} />
   );
 }
 

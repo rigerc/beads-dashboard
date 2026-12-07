@@ -69,7 +69,7 @@ interface IMoveMenuProps {
 function MoveMenu({ issue, onMoveIssue }: IMoveMenuProps): JSX.Element {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger variant="toolbar" size="icon-xs" aria-label={`Move ${issue.id}`}>
+      <DropdownMenuTrigger variant="toolbar" size="icon-xs" className="size-9" aria-label={`Move ${issue.id}`}>
         <Icon icon={MoreHorizontal} size="sm" tone="muted" />
       </DropdownMenuTrigger>
       <DropdownMenuPositioner align="end">
@@ -108,15 +108,18 @@ function KanbanChildRow({
         {...{ [ISSUE_KEY_ATTRIBUTE]: getIssueKey(issue) }}
         onClick={() => onSelectIssue(issue)}
         className={cn(
-          "flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-2 py-1.5 text-left outline-none hover:bg-surface/60 focus-visible:ring-2 focus-visible:ring-accent",
+          "flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 px-2 py-2 text-left outline-none hover:bg-surface/60 focus-visible:ring-2 focus-visible:ring-accent md:min-h-9 md:py-1.5",
           isFocused && "bg-accent/10",
         )}
       >
         <Icon icon={ISSUE_STATUS_ICONS[issue.status]} tone={issue.status} size="xs" />
-        <span className="shrink-0 font-mono text-[10px] text-muted" title={issue.id}>
-          {issue.id}
+        {/* Two lines: the id would take half the row and leave the title unreadable beside it. */}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate font-mono text-[10px] text-muted" title={issue.id}>
+            {issue.id}
+          </span>
+          <span className="truncate text-xs text-primary">{issue.title}</span>
         </span>
-        <span className="min-w-0 flex-1 truncate text-xs text-primary">{issue.title}</span>
         {showProject && issue.project && <Pill variant="compact">{issue.project}</Pill>}
       </button>
       {onMoveIssue && (
@@ -183,7 +186,7 @@ function KanbanCard({
             <PriorityBar priority={issue.priority} fullHeight />
           </Stack>
           <Stack variant="kanbanCardBody">
-            <div className="truncate pr-6 font-mono text-xs text-muted" title={issue.id}>
+            <div className="truncate pr-8 font-mono text-xs text-muted" title={issue.id}>
               {issue.id}
             </div>
             <Text as="div" variant="kanbanTitle">
@@ -200,22 +203,20 @@ function KanbanCard({
       </button>
       {hasChildren && (
         <div className="border-t border-border/60">
-          <div className="flex items-center gap-1 px-2 py-1">
-            <Button
-              onClick={() => onToggleEpic(issue)}
-              variant="toolbar"
-              size="icon-xs"
-              aria-expanded={expanded}
-              aria-controls={childrenId}
-              aria-label={toggleLabel}
-              title={toggleLabel}
-            >
-              <Icon icon={expanded ? ChevronDown : ChevronRight} size="sm" tone="muted" />
-            </Button>
+          <button
+            type="button"
+            onClick={() => onToggleEpic(issue)}
+            aria-expanded={expanded}
+            aria-controls={childrenId}
+            aria-label={toggleLabel}
+            title={toggleLabel}
+            className="flex min-h-11 w-full cursor-pointer items-center gap-1 px-2 text-left outline-none hover:bg-surface/60 focus-visible:ring-2 focus-visible:ring-accent md:min-h-0 md:py-1"
+          >
+            <Icon icon={expanded ? ChevronDown : ChevronRight} size="sm" tone="muted" />
             <Text variant="monoMuted">
               {children.length} {children.length === 1 ? "child" : "children"}
             </Text>
-          </div>
+          </button>
           {expanded && (
             <div id={childrenId} className="flex flex-col border-t border-border/40">
               {children.map((child) => (
@@ -290,6 +291,7 @@ export function KanbanBoard({
               onClick={() => onToggleColumn(column.status)}
               variant="toolbar"
               size="icon-xs"
+              className="touch-target"
               aria-label={toggleLabel}
               aria-expanded={!isCollapsed}
               title={toggleLabel}
@@ -335,7 +337,7 @@ export function KanbanBoard({
                     <Text variant="kanbanCount">{column.cards.length}</Text>
                     {toggle}
                   </Stack>
-                  <ScrollArea layout="fill">
+                  <ScrollArea layout="fill" axis="vertical">
                     <Stack variant="kanbanColumnContent">
                       {column.cards.map((card) => (
                         <KanbanCard

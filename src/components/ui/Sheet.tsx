@@ -13,7 +13,13 @@ type SheetTriggerProps = Omit<SheetPrimitive.Trigger.Props, "className" | "style
   VariantProps<typeof buttonVariants>;
 
 export function SheetTrigger({ variant, size, isActive, tone, ...props }: SheetTriggerProps): React.JSX.Element {
-  return <SheetPrimitive.Trigger data-slot="sheet-trigger" className={buttonVariants({ variant, size, isActive, tone })} {...props} />;
+  return (
+    <SheetPrimitive.Trigger
+      data-slot="sheet-trigger"
+      className={buttonVariants({ variant, size, isActive, tone })}
+      {...props}
+    />
+  );
 }
 
 type SheetCloseProps = Omit<SheetPrimitive.Close.Props, "className" | "style">;
@@ -75,10 +81,16 @@ const sheetContentVariants = cva(
 
 type SheetContentProps = Omit<SheetPrimitive.Popup.Props, "className" | "style"> &
   VariantProps<typeof sheetContentVariants> & {
-  side?: "top" | "right" | "bottom" | "left";
-};
+    side?: "top" | "right" | "bottom" | "left";
+  };
 
-export function SheetContent({ children, side = "right", size, surface, ...props }: SheetContentProps): React.JSX.Element {
+export function SheetContent({
+  children,
+  side = "right",
+  size,
+  surface,
+  ...props
+}: SheetContentProps): React.JSX.Element {
   return (
     <SheetPortal>
       <SheetOverlay />
@@ -88,7 +100,7 @@ export function SheetContent({ children, side = "right", size, surface, ...props
         {...props}
       >
         {children}
-        <SheetPrimitive.Close className="ring-offset-background focus:ring-ring data-[open]:bg-secondary absolute top-4 right-4 rounded-md p-1.5 text-muted transition-colors hover:bg-surface focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none">
+        <SheetPrimitive.Close className="ring-offset-background focus:ring-ring data-[open]:bg-secondary absolute top-3 right-3 flex size-9 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none">
           <XIcon className="size-4" />
           <span className="sr-only">Close</span>
         </SheetPrimitive.Close>
@@ -114,12 +126,7 @@ type SheetHeaderProps = Omit<React.ComponentProps<"div">, "className" | "style">
 
 export function SheetHeader({ variant, ...props }: SheetHeaderProps): React.JSX.Element {
   return (
-    <div
-      data-slot="sheet-header"
-      data-testid="SheetHeader"
-      className={sheetHeaderVariants({ variant })}
-      {...props}
-    />
+    <div data-slot="sheet-header" data-testid="SheetHeader" className={sheetHeaderVariants({ variant })} {...props} />
   );
 }
 
@@ -127,12 +134,7 @@ type SheetFooterProps = Omit<React.ComponentProps<"div">, "className" | "style">
 
 export function SheetFooter({ ...props }: SheetFooterProps): React.JSX.Element {
   return (
-    <div
-      data-slot="sheet-footer"
-      data-testid="SheetFooter"
-      className="mt-auto flex flex-col gap-2 p-4"
-      {...props}
-    />
+    <div data-slot="sheet-footer" data-testid="SheetFooter" className="mt-auto flex flex-col gap-2 p-4" {...props} />
   );
 }
 
@@ -180,10 +182,6 @@ type SheetDescriptionProps = Omit<SheetPrimitive.Description.Props, "className" 
 
 export function SheetDescription({ ...props }: SheetDescriptionProps): React.JSX.Element {
   return (
-    <SheetPrimitive.Description
-      data-slot="sheet-description"
-      className="text-muted-foreground text-sm"
-      {...props}
-    />
+    <SheetPrimitive.Description data-slot="sheet-description" className="text-muted-foreground text-sm" {...props} />
   );
 }

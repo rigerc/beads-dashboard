@@ -135,6 +135,7 @@ function EpicDisclosure({ expanded, label, controls, onToggle }: IEpicDisclosure
       onClick={onToggle}
       variant="toolbar"
       size="icon-xs"
+      className="absolute top-1 left-0 size-11 md:static md:size-6"
       aria-expanded={expanded}
       aria-controls={controls}
       aria-label={label}
@@ -179,7 +180,8 @@ function IssueRowItem({
 }: IIssueRowItemProps): JSX.Element {
   return (
     <div className="flex w-full items-stretch">
-      <span className="flex w-6 shrink-0 items-start justify-center pt-1.5">
+      {/* On phones the chevron's 44px touch target overlaps the row's left padding instead of widening the gutter. */}
+      <span className="relative flex w-6 shrink-0 items-start justify-center pt-1.5">
         {disclosure && <EpicDisclosure {...disclosure} />}
       </span>
       <div className="min-w-0 flex-1">
@@ -258,7 +260,11 @@ function EpicGroupRows({ group, expanded, onToggleEpic, ...rowProps }: IEpicGrou
     <Stack>
       <IssueRows {...rowProps} gutter issues={[group.epic]} disclosure={disclosure} />
       {hasChildren && (
-        <div id={childrenId} hidden={!expanded} className="ml-3 border-l border-border/60">
+        <div
+          id={childrenId}
+          hidden={!expanded}
+          className="ml-4 border-l border-border/60 [&_[data-testid=AppPrimitivesPriorityBar]]:opacity-50"
+        >
           <IssueRows {...rowProps} gutter issues={group.children} />
         </div>
       )}
@@ -501,7 +507,13 @@ export function IssueList({
           <Stack variant="issueListTitle">
             {onOpenNavigation && (
               <Stack variant="mobileOnly">
-                <Button onClick={onOpenNavigation} variant="toolbar" size="toolbar" aria-label="Open projects">
+                <Button
+                  onClick={onOpenNavigation}
+                  variant="toolbar"
+                  size="toolbar"
+                  className="touch-target"
+                  aria-label="Open projects"
+                >
                   <Icon icon={Menu} tone="secondary" />
                 </Button>
               </Stack>
@@ -511,7 +523,7 @@ export function IssueList({
                 {selectedProject || "All Projects"}
               </Text>
               <Text as="p" variant="monoMuted">
-                {model.filtered.length} issues
+                {model.filtered.length} {model.filtered.length === 1 ? "issue" : "issues"}
               </Text>
             </Stack>
           </Stack>
@@ -549,6 +561,7 @@ export function IssueList({
                 onClick={() => selectViewMode(option.mode)}
                 variant="segment"
                 size="sm"
+                className="h-full"
                 isActive={viewMode === option.mode}
                 aria-pressed={viewMode === option.mode}
                 title={option.label}
@@ -579,6 +592,7 @@ export function IssueList({
               onClick={() => updateFilters({ status })}
               variant="tab"
               size="tab"
+              className="h-11 md:h-auto"
               tone={getStatusFilterButtonTone(status)}
               isActive={filters.status === status}
               aria-pressed={filters.status === status}

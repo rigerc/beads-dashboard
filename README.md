@@ -17,6 +17,7 @@ A web dashboard for [beads](https://github.com/steveyegge/beads), the local-firs
 - Project icons discovered from each repo (favicons, `assets/icon.svg`, `<link rel="icon">` in `index.html`, …) using T3 Code's lookup order, with a coloured letter tile when none is found
 - Issue listing, details, labels, and edits routed through `bd`
 - Compact (default), comfortable and Kanban views; board columns collapse, and each card has a "Move to" menu for touch and keyboard
+- Phone-ready layout: 44 px touch targets for the epic chevron, column and card controls, sideways-scrolling status tabs with edge fades, and board child rows that stack the issue ID above the title
 - Search across ID, title, description, assignee and labels; status tabs, type and label filters; sort by priority, recent update, age or due date
 - Bookmarkable addresses: the view, project, filters, sort, layout and open issue survive a reload and work with Back and Forward
 - Epic support: child issues collapse under their epic in the list and on the board, with progress indicators, parent/child navigation, create child from an epic, and close an epic once every child is complete. Expanded epics are remembered per browser

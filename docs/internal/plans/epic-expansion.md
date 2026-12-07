@@ -105,6 +105,11 @@ row's `Button` would be invalid HTML and break keyboard and screen-reader semant
 such as `Expand GAMMA-301`) in the epic's slot. The row button keeps `data-issue-key`; the wrapper does
 not, so navigation and focus queries are unchanged. Rows in flat status tabs have no gutter.
 
+On phones the disclosure is a 44 px square that sits `absolute left-0 top-1` inside the 24 px gutter, so
+it covers the row's left padding instead of widening the gutter; from `md` up it returns to a 24 px
+button centred in the gutter. The children container is inset 16 px (`ml-4`) with a left border and its
+priority bars dimmed so nesting reads at a glance.
+
 Trade-off: grouped views (All/Epics) sit 24 px further right than flat status tabs. Every row in those
 views shares the gutter, so rows within a view stay aligned.
 
@@ -150,6 +155,10 @@ interface IEpicToggling {
 - `KanbanCard` renders the epic header with a small disclosure button when `children.length > 0`,
   then, when expanded, a nested list of child rows. Each child row shows status icon/badge, ID, title,
   priority, the project pill (only in All Projects) and its own **Move to** menu.
+- On phones the whole `N children` strip is the disclosure button (44 px tall) rather than a 24 px
+  chevron; from `md` up it shrinks back to a compact strip.
+- Child rows stack the ID above the title and are at least 44 px tall on phones: side by side, the long
+  ID ate half the 288 px column and left the title unreadable.
 - Child rows are clickable/focusable with `data-issue-key` so keyboard navigation reaches them.
   Dragging stays on top-level cards in this iteration; a nested child is moved with **Move to**.
 - Column header counts top-level cards only (an epic counts once regardless of children). Empty-column

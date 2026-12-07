@@ -319,6 +319,27 @@
   .bg-subtle {
     background-color: var(--color-subtle);
   }
+
+  /* Grows a small icon button's pointer area to 44px without changing its layout box. */
+  .touch-target {
+    position: relative;
+  }
+  .touch-target::after {
+    content: "";
+    position: absolute;
+    inset: -10px;
+  }
+
+  /* Fades both edges of a sideways-scrolling strip on phones so cut-off tabs read as scrollable. */
+  .scroll-fade-x {
+    mask-image: linear-gradient(to right, transparent 0, black 12px, black calc(100% - 12px), transparent 100%);
+  }
+
+  @media (min-width: 48rem) {
+    .scroll-fade-x {
+      mask-image: none;
+    }
+  }
 }
 
 :root {
