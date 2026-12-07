@@ -80,3 +80,21 @@ export const EpicProgress: Story = {
     await expect(canvas.getByText("1/2")).toBeVisible();
   },
 };
+
+export const CopyId: Story = {
+  args: {
+    issue: dashboardStoryFixtures.detailIssue,
+    viewMode: "comfortable",
+    onClick: fn(),
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const writeText = fn();
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+
+    await userEvent.click(canvas.getByRole("button", { name: "Copy ALPHA-101" }));
+
+    await expect(writeText).toHaveBeenCalledWith("ALPHA-101");
+    await expect(args.onClick).not.toHaveBeenCalled();
+  },
+};

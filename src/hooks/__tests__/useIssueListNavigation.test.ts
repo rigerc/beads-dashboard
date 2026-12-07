@@ -15,11 +15,12 @@ interface IReactActEnvironment {
 
 const issues = ["A-1", "A-2"].map((id) => ({ id, project: "alpha" }) as ISsue);
 const onOpen = vi.fn();
+const onCopy = vi.fn();
 let container: HTMLElement;
 let root: Root;
 
 function Probe() {
-  const { containerRef } = useIssueListNavigation(issues, onOpen);
+  const { containerRef } = useIssueListNavigation(issues, onOpen, undefined, onCopy);
   return jsx("div", {
     ref: containerRef,
     children: issues.map((issue) =>
@@ -48,6 +49,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   onOpen.mockReset();
+  onCopy.mockReset();
 });
 
 describe("useIssueListNavigation", () => {
@@ -61,6 +63,26 @@ describe("useIssueListNavigation", () => {
     expect(document.activeElement?.textContent).toBe("A-1");
     press("o");
     expect(onOpen).toHaveBeenCalledWith(issues[0]);
+  });
+
+  it("copies the focused issue with c", () => {
+    press("j");
+
+    const event = press("c");
+
+    expect(onCopy).toHaveBeenCalledWith(issues[0]);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("leaves c alone without a focused issue and with browser chords", () => {
+    expect(press("c").defaultPrevented).toBe(false);
+
+    press("j");
+    press("c", { ctrlKey: true });
+    press("c", { metaKey: true });
+    press("c", { altKey: true });
+
+    expect(onCopy).not.toHaveBeenCalled();
   });
 
   it("leaves browser chords alone", () => {

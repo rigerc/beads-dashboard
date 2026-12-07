@@ -26,6 +26,7 @@ import { useAppLocation } from "./hooks/useAppLocation";
 import { useLiveUpdates, type ChangedProjects } from "./hooks/useLiveUpdates";
 import { useStoredValue } from "./hooks/useStoredValue";
 import { parseViewMode, type IAppLocation } from "./lib/appUrl";
+import { copyIssueId } from "./lib/clipboard";
 import { DEFAULT_ISSUE_FILTERS } from "./lib/issueListView";
 import { hasOpenLayer, isShortcutBlocked, isTextEntryTarget } from "./lib/keyboard";
 import { notifyError, notifyUndoable } from "./lib/toasts";
@@ -391,12 +392,7 @@ export function App(): JSX.Element {
 
   /** Applies a change to the issue in the detail panel. */
   const changeSelectedIssue = useCallback(
-    (
-      description: string,
-      save: IssueSaver,
-      patch: IssuePatcher,
-      canRetry = false,
-    ): void => {
+    (description: string, save: IssueSaver, patch: IssuePatcher, canRetry = false): void => {
       if (!selectedIssue?.project) return;
       const ref: IIssueRef = { id: selectedIssue.id, project: selectedIssue.project };
       void runChange(
@@ -566,6 +562,13 @@ export function App(): JSX.Element {
       }
 
       if (selectedIssue) {
+        // c = copy the open issue ID
+        if (event.key === "c") {
+          event.preventDefault();
+          void copyIssueId(selectedIssue.id);
+          return;
+        }
+
         const status = STATUS_SHORTCUTS[event.key];
         if (status) {
           if (selectedIssue.project && selectedIssue.status !== status) {
@@ -602,8 +605,7 @@ export function App(): JSX.Element {
 
   // A project list refresh keeps the current numbers on screen; only a missing all-project load blanks them.
   const hasAllIssues = loadedIssuesProject === null;
-  const isDashboardLoading =
-    (isLoadingProjects && projects.length === 0) || (isLoadingIssues && !hasAllIssues);
+  const isDashboardLoading = (isLoadingProjects && projects.length === 0) || (isLoadingIssues && !hasAllIssues);
   // Never show one project's issues under another's name while the new ones are on their way.
   const isListLoading = isLoadingIssues || settledIssuesProject !== selectedProject;
   const listIssues = loadedIssuesProject === selectedProject ? issues : [];

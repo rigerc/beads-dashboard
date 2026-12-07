@@ -68,7 +68,7 @@ export const KeyboardOrder: Story = {
   },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
-    const rows = canvas.getAllByTestId("IssueRow");
+    const rows = canvas.getAllByTestId("IssueRow--button");
 
     // j walks the rows as they appear, which is not the order the issues arrive in.
     for (const row of rows.slice(0, 3)) {
@@ -79,6 +79,28 @@ export const KeyboardOrder: Story = {
     await userEvent.keyboard("{Enter}");
     await expect(args.onSelectIssue).toHaveBeenCalledTimes(1);
     await expect(rows[2]).toHaveTextContent((args.onSelectIssue as ReturnType<typeof fn>).mock.calls[0][0].title);
+  },
+};
+
+export const CopyFocusedIssue: Story = {
+  args: {
+    issues: dashboardStoryFixtures.issues,
+    selectedProject: null,
+    onSelectIssue: fn(),
+    onFiltersChange: fn(),
+    onViewModeChange: fn(),
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const writeText = fn();
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+
+    const row = canvas.getByRole("button", { name: /Investigate websocket reconnect failure/i });
+    row.focus();
+    await userEvent.keyboard("c");
+
+    await expect(writeText).toHaveBeenCalledWith("ALPHA-101");
+    await expect(args.onSelectIssue).not.toHaveBeenCalled();
   },
 };
 

@@ -8,6 +8,7 @@ import {
   ChevronsRightLeft,
   Circle,
   Clock,
+  Copy,
   MoreHorizontal,
   PauseCircle,
 } from "lucide-react";
@@ -18,6 +19,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuPositioner,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/DropdownMenu";
 import { ScrollArea } from "@/components/ui/ScrollArea";
@@ -30,6 +32,7 @@ import {
   Stack,
   Text,
 } from "@/components/ui/appPrimitives";
+import { copyIssueId } from "@/lib/clipboard";
 import { getEpicChildrenId, isEpicExpanded, type IEpicExpansion } from "@/lib/epicExpansion";
 import { ISSUE_STATUS_ICONS } from "@/lib/issueStatusIcons";
 import {
@@ -60,26 +63,35 @@ export type SelectBoardIssueHandler = (issue: ISsue) => void;
 export type ToggleColumnHandler = (status: IssueStatus) => void;
 export type ToggleEpicHandler = (issue: ISsue) => void;
 
-interface IMoveMenuProps {
+interface IIssueMenuProps {
   issue: ISsue;
-  onMoveIssue: MoveIssueHandler;
+  onMoveIssue?: MoveIssueHandler;
 }
 
-/** "Move to" for touch and keyboard, which cannot drag a card between columns. */
-function MoveMenu({ issue, onMoveIssue }: IMoveMenuProps): JSX.Element {
+/** Trailing actions for a card: copy for everyone, moves only on an editable board. */
+function IssueMenu({ issue, onMoveIssue }: IIssueMenuProps): JSX.Element {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger variant="toolbar" size="icon-xs" className="size-9" aria-label={`Move ${issue.id}`}>
+      <DropdownMenuTrigger variant="toolbar" size="icon-xs" className="size-9" aria-label={`Actions for ${issue.id}`}>
         <Icon icon={MoreHorizontal} size="sm" tone="muted" />
       </DropdownMenuTrigger>
       <DropdownMenuPositioner align="end">
         <DropdownMenuContent width="narrow">
-          {KANBAN_STATUSES.filter((status) => status !== issue.status).map((status) => (
-            <DropdownMenuItem key={status} onClick={() => onMoveIssue(issue, status)}>
-              <Icon icon={COLUMN_CONFIG[status].icon} tone={status} />
-              Move to {COLUMN_CONFIG[status].label}
-            </DropdownMenuItem>
-          ))}
+          <DropdownMenuItem onClick={() => void copyIssueId(issue.id)}>
+            <Icon icon={Copy} size="sm" tone="muted" />
+            Copy ID
+          </DropdownMenuItem>
+          {onMoveIssue && (
+            <>
+              <DropdownMenuSeparator />
+              {KANBAN_STATUSES.filter((status) => status !== issue.status).map((status) => (
+                <DropdownMenuItem key={status} onClick={() => onMoveIssue(issue, status)}>
+                  <Icon icon={COLUMN_CONFIG[status].icon} tone={status} />
+                  Move to {COLUMN_CONFIG[status].label}
+                </DropdownMenuItem>
+              ))}
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenuPositioner>
     </DropdownMenu>
@@ -122,11 +134,9 @@ function KanbanChildRow({
         </span>
         {showProject && issue.project && <Pill variant="compact">{issue.project}</Pill>}
       </button>
-      {onMoveIssue && (
-        <span className="pr-1">
-          <MoveMenu issue={issue} onMoveIssue={onMoveIssue} />
-        </span>
-      )}
+      <span className="pr-1">
+        <IssueMenu issue={issue} onMoveIssue={onMoveIssue} />
+      </span>
     </div>
   );
 }
@@ -233,11 +243,9 @@ function KanbanCard({
           )}
         </div>
       )}
-      {onMoveIssue && (
-        <div className="absolute top-1.5 right-1.5">
-          <MoveMenu issue={issue} onMoveIssue={onMoveIssue} />
-        </div>
-      )}
+      <div className="absolute top-1.5 right-1.5">
+        <IssueMenu issue={issue} onMoveIssue={onMoveIssue} />
+      </div>
     </KanbanIssueCard>
   );
 }
@@ -252,7 +260,7 @@ interface IKanbanBoardProps {
   focusedKey: string | null;
   showProject: boolean;
   onSelectIssue: SelectBoardIssueHandler;
-  /** Without it the board is read-only: no dragging and no "Move to" menu. */
+  /** Without it the board is read-only: no dragging and no "Move to" items, but copying stays. */
   onMoveIssue?: MoveIssueHandler;
 }
 

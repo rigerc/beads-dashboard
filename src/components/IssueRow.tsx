@@ -1,6 +1,7 @@
-import { UserRound } from "lucide-react";
+import { Copy, UserRound } from "lucide-react";
 import type { JSX } from "react";
 import type { IEpicProgress, ISsue, ViewMode, IssueStatus } from "../types";
+import { copyIssueId } from "@/lib/clipboard";
 import { formatIssueAssignee } from "@/lib/formatIssueAssignee";
 import { formatTimeAgo } from "@/lib/formatTimeAgo";
 import { ISSUE_STATUS_ICONS } from "@/lib/issueStatusIcons";
@@ -92,6 +93,25 @@ function Assignee({ assignee }: IAssigneeProps): JSX.Element | null {
   );
 }
 
+interface IIssueRowCopyButtonProps {
+  issueId: string;
+}
+
+function IssueRowCopyButton({ issueId }: IIssueRowCopyButtonProps): JSX.Element {
+  return (
+    <Button
+      onClick={() => void copyIssueId(issueId)}
+      variant="toolbar"
+      size="icon-xs"
+      className="touch-target absolute top-1/2 right-1.5 -translate-y-1/2 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 md:focus-visible:opacity-100"
+      aria-label={`Copy ${issueId}`}
+      title="Copy issue ID"
+    >
+      <Icon icon={Copy} size="xs" tone="muted" />
+    </Button>
+  );
+}
+
 export function IssueRow({
   issue,
   viewMode,
@@ -103,15 +123,18 @@ export function IssueRow({
   const isEpic = issue.issue_type === "epic";
   const project = showProject ? issue.project : undefined;
   const keyAttribute = { [ISSUE_KEY_ATTRIBUTE]: getIssueKey(issue) };
+  // The trailing copy control overlays this reserved space instead of covering the row's details.
+  const rowClassName = "pr-10";
 
-  if (viewMode === "compact") {
-    return (
+  const row =
+    viewMode === "compact" ? (
       <Button
         onClick={onClick}
-        data-testid="IssueRow"
+        data-testid="IssueRow--button"
         variant="issue"
         size="compact"
         isActive={isFocused}
+        className={rowClassName}
         {...keyAttribute}
       >
         <Stack variant="priorityCompact">
@@ -139,50 +162,55 @@ export function IssueRow({
           </span>
         </span>
       </Button>
+    ) : (
+      // Comfortable view
+      <Button
+        onClick={onClick}
+        data-testid="IssueRow--button"
+        variant="issue"
+        size="comfortable"
+        isActive={isFocused}
+        className={rowClassName}
+        {...keyAttribute}
+      >
+        <Stack variant="priorityFull">
+          <PriorityBar priority={issue.priority} fullHeight />
+        </Stack>
+
+        <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-start sm:gap-3">
+          <span className="min-w-0 flex-1">
+            <Stack variant="issueRowHeader">
+              <Text variant="issueRowId" wrap="truncate" title={issue.id}>
+                {issue.id}
+              </Text>
+              <Badge state={STATUS_BADGE_STATES[issue.status]}>{STATUS_LABELS[issue.status]}</Badge>
+              {isEpic && <EpicMarker />}
+              {isEpic && epicProgress && <EpicProgressIndicator progress={epicProgress} />}
+              {project && <Pill>{project}</Pill>}
+            </Stack>
+            <Text as="div" variant="issueRowTitleWrapped">
+              {issue.title}
+            </Text>
+            {issue.description && (
+              <Text as="div" variant="issueRowDescription" wrap="truncate">
+                {truncateDescription(issue.description)}
+              </Text>
+            )}
+          </span>
+
+          <span className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 sm:flex-col sm:items-end">
+            <Text variant="monoMuted">{formatTimeAgo(issue.updated_at)}</Text>
+            {issue.issue_type && !isEpic && <Text variant="issueType">{issue.issue_type}</Text>}
+            <Assignee assignee={issue.assignee} />
+          </span>
+        </span>
+      </Button>
     );
-  }
 
-  // Comfortable view
   return (
-    <Button
-      onClick={onClick}
-      data-testid="IssueRow"
-      variant="issue"
-      size="comfortable"
-      isActive={isFocused}
-      {...keyAttribute}
-    >
-      <Stack variant="priorityFull">
-        <PriorityBar priority={issue.priority} fullHeight />
-      </Stack>
-
-      <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-start sm:gap-3">
-        <span className="min-w-0 flex-1">
-          <Stack variant="issueRowHeader">
-            <Text variant="issueRowId" wrap="truncate" title={issue.id}>
-              {issue.id}
-            </Text>
-            <Badge state={STATUS_BADGE_STATES[issue.status]}>{STATUS_LABELS[issue.status]}</Badge>
-            {isEpic && <EpicMarker />}
-            {isEpic && epicProgress && <EpicProgressIndicator progress={epicProgress} />}
-            {project && <Pill>{project}</Pill>}
-          </Stack>
-          <Text as="div" variant="issueRowTitleWrapped">
-            {issue.title}
-          </Text>
-          {issue.description && (
-            <Text as="div" variant="issueRowDescription" wrap="truncate">
-              {truncateDescription(issue.description)}
-            </Text>
-          )}
-        </span>
-
-        <span className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 sm:flex-col sm:items-end">
-          <Text variant="monoMuted">{formatTimeAgo(issue.updated_at)}</Text>
-          {issue.issue_type && !isEpic && <Text variant="issueType">{issue.issue_type}</Text>}
-          <Assignee assignee={issue.assignee} />
-        </span>
-      </span>
-    </Button>
+    <div className="group relative" data-testid="IssueRow">
+      {row}
+      <IssueRowCopyButton issueId={issue.id} />
+    </div>
   );
 }

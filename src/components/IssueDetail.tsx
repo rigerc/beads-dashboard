@@ -42,6 +42,7 @@ import { Icon, Panel, Pill, SectionHeading, Stack, Text, TimelineDot } from "@/c
 import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
 import { MarkdownContent } from "@/components/MarkdownContent";
+import { CopyableIssueId } from "@/components/CopyableIssueId";
 import { IssueGitDiffPanel } from "@/components/IssueGitDiffPanel";
 import { formatIssueAssignee } from "@/lib/formatIssueAssignee";
 import { formatTimeAgo } from "@/lib/formatTimeAgo";
@@ -367,9 +368,7 @@ export function IssueDetail({
           <Stack variant="panelHeader">
             <Stack variant="navTextBlock">
               <Stack variant="issueRowHeader">
-                <Text variant="monoMuted" title={issue.id}>
-                  {issue.id}
-                </Text>
+                <CopyableIssueId id={issue.id} />
                 {issue.project && <Pill>{issue.project}</Pill>}
               </Stack>
               {editingField === "title" ? (

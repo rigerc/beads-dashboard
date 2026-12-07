@@ -2,6 +2,7 @@ import { Toast } from "@base-ui/react/toast";
 
 const ERROR_TIMEOUT_MS = 8_000;
 const UNDO_TIMEOUT_MS = 8_000;
+const COPIED_TIMEOUT_MS = 2_500;
 
 export type ToastActionHandler = () => void;
 
@@ -50,4 +51,13 @@ export function notifyError(title: string, error: unknown, { id, onRetry }: IErr
 
 export function notifyUndoable(title: string, onUndo: ToastActionHandler): void {
   addActionToast({ title, timeout: UNDO_TIMEOUT_MS }, "Undo", onUndo);
+}
+
+/** One toast ID so repeated copies replace the previous confirmation instead of stacking. */
+export function notifyCopied(id: string): void {
+  toastManager.add({
+    id: "copied-issue-id",
+    title: `Copied ${id}`,
+    timeout: COPIED_TIMEOUT_MS,
+  });
 }

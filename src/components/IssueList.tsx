@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Icon, Panel, SearchInput, Stack, StatusCount, Text } from "@/components/ui/appPrimitives";
 import { ScrollArea } from "@/components/ui/ScrollArea";
+import { copyIssueId } from "@/lib/clipboard";
 import { useIssueListNavigation, type IEpicToggleOptions } from "@/hooks/useIssueListNavigation";
 import { useStoredValue } from "@/hooks/useStoredValue";
 import {
@@ -392,7 +393,10 @@ export function IssueList({
 
   const orderedIssues = useMemo(() => (isLoading ? [] : model.ordered), [isLoading, model]);
   const openIssue = useCallback((issue: ISsue) => onSelectIssue(issue), [onSelectIssue]);
-  const { focusedKey, containerRef } = useIssueListNavigation(orderedIssues, openIssue, epicToggling);
+  const copyIssue = useCallback((issue: ISsue) => {
+    void copyIssueId(issue.id);
+  }, []);
+  const { focusedKey, containerRef } = useIssueListNavigation(orderedIssues, openIssue, epicToggling, copyIssue);
 
   const showProject = selectedProject === null;
   const rowProps = {

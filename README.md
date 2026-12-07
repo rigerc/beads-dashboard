@@ -24,6 +24,7 @@ A web dashboard for [beads](https://github.com/steveyegge/beads), the local-firs
 - Inline editing for titles, descriptions, notes, labels, and due dates
 - On-demand git branch/worktree diffs for ticket branches whose branch name or worktree path contains the issue ID
 - Keyboard shortcuts for navigation, search and quick status changes; press `?` for the list
+- Copy an issue ID from its row, a Kanban card menu or the detail header, or with `c`; the row control is visible on touch and on hover
 - Failed changes are reported on screen, and a status changed with a number key can be undone
 - Live updates: changes made in the dashboard appear in every open browser, and changes made with `bd` in a terminal or by an agent appear for the project being viewed
 
@@ -149,7 +150,8 @@ The address bar follows what is on screen, so any view or issue can be reloaded,
 can reach the same dashboard. Without a `layout` parameter, the list uses the layout last chosen in that browser.
 
 Press `?` (or use the keyboard button in the sidebar) for the shortcut list. `j`/`k` or the arrow keys walk the issues
-in the order shown, `/` searches, and with an issue open `1`–`5` set its status.
+in the order shown, `/` searches, and with an issue open `1`–`5` set its status. Press `c` to copy the focused
+row's issue ID, or the open issue's ID while the detail panel is showing.
 
 Every view groups children under their epic: in **All** and **Epics** an epic starts collapsed, while the filtered
 tabs (**Open**, **In Progress**, **Ready**, **Blocked**, …) start open and show only the children that match that

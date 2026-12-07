@@ -5,6 +5,7 @@ import { hasOpenLayer, isActivatableTarget, isShortcutBlocked } from "../lib/key
 import type { ISsue } from "../types";
 
 export type OpenIssueHandler = (issue: ISsue) => void;
+export type CopyIssueHandler = (issue: ISsue) => void;
 
 export interface IEpicToggleOptions {
   /** True when the issue is an epic whose children are on screen. */
@@ -32,6 +33,7 @@ export function useIssueListNavigation(
   orderedIssues: ISsue[],
   onOpen: OpenIssueHandler,
   epicToggling?: IEpicToggleOptions,
+  onCopy?: CopyIssueHandler,
 ): IIssueListNavigation {
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -82,6 +84,12 @@ export function useIssueListNavigation(
       }
 
       const issue = activeIssue();
+      if (issue && event.key === "c") {
+        event.preventDefault();
+        onCopy?.(issue);
+        return;
+      }
+
       if (issue && (event.key === "ArrowRight" || event.key === "ArrowLeft")) {
         const target = toggleTarget(issue);
         const isExpanded = target ? epicToggling?.isExpanded(target) === true : false;
@@ -130,7 +138,7 @@ export function useIssueListNavigation(
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [epicToggling, focusedKey, onOpen, orderedIssues]);
+  }, [epicToggling, focusedKey, onCopy, onOpen, orderedIssues]);
 
   return { focusedKey, containerRef };
 }

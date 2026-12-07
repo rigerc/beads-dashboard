@@ -64,10 +64,15 @@ export const Default: Story = {
   },
   play: async ({ args, canvasElement }) => {
     const documentBody = within(canvasElement.ownerDocument.body);
+    const writeText = fn();
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
 
     await expect(documentBody.getByRole("dialog", { name: /Investigate websocket reconnect failure/i })).toBeVisible();
     await expect(documentBody.getByRole("button", { name: /High/i })).toBeVisible();
     await expect(documentBody.getByRole("button", { name: /Open/i })).toBeVisible();
+
+    await userEvent.click(documentBody.getByRole("button", { name: "Copy ALPHA-101" }));
+    await expect(writeText).toHaveBeenCalledWith("ALPHA-101");
 
     await userEvent.click(documentBody.getByRole("heading", { name: /Investigate websocket reconnect failure/i }));
     const titleInput = documentBody.getByDisplayValue("Investigate websocket reconnect failure");
