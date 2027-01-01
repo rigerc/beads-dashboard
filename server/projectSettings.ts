@@ -1,7 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { clearProjectScanCache, getProjectStats, scanProjectDirectoryCached, type IProject, type IProjectStatsOptions } from "./db";
+import {
+  clearProjectScanCache,
+  getProjectStats,
+  scanProjectDirectoryCached,
+  type IProject,
+  type IProjectStatsOptions,
+} from "./db";
+import { ensureEventsJournalEnabled } from "./eventsJournal";
 
 export const PROJECT_SETTINGS_FILE_NAME = ".projects.json";
 
@@ -107,17 +114,19 @@ async function summarizeProjectSettings(
   statsOptions: IProjectStatsOptions = {},
 ): Promise<IProjectSettingsSummary> {
   const settingsState = readProjectSettingsState(settingsFilePath);
-  const candidates: IResolvedProjectCandidate[] = await Promise.all(settingsState.entries.map(async (entry) => {
-    const resolvedPath = resolveConfiguredPath(settingsFilePath, entry.path);
-    const project = await scanProjectDirectoryCached(resolvedPath);
+  const candidates: IResolvedProjectCandidate[] = await Promise.all(
+    settingsState.entries.map(async (entry) => {
+      const resolvedPath = resolveConfiguredPath(settingsFilePath, entry.path);
+      const project = await scanProjectDirectoryCached(resolvedPath);
 
-    return {
-      path: entry.path,
-      resolvedPath,
-      project,
-      error: project ? null : "No Beads project found by bd at the configured path.",
-    };
-  }));
+      return {
+        path: entry.path,
+        resolvedPath,
+        project,
+        error: project ? null : "No Beads project found by bd at the configured path.",
+      };
+    }),
+  );
 
   const candidateIndexesByName = new Map<string, number[]>();
   for (const [index, candidate] of candidates.entries()) {
@@ -208,7 +217,14 @@ export async function addProjectSetting(settingsFilePath: string, projectPath: s
   writeProjectSettingsState(settingsFilePath, [...settingsState.entries, { path: sanitizedProjectPath }]);
   clearProjectScanCache();
 
-  return readProjectSettings(settingsFilePath);
+  const settings = await readProjectSettings(settingsFilePath);
+  const addedResolvedPath = resolveConfiguredPath(settingsFilePath, sanitizedProjectPath);
+  const addedSetting = settings.projects.find((project) => project.resolvedPath === addedResolvedPath);
+  if (addedSetting?.isValid) {
+    await ensureEventsJournalEnabled(addedSetting.resolvedPath);
+  }
+
+  return settings;
 }
 
 export async function updateProjectSetting(
@@ -231,7 +247,14 @@ export async function updateProjectSetting(
   writeProjectSettingsState(settingsFilePath, nextEntries);
   clearProjectScanCache();
 
-  return readProjectSettings(settingsFilePath);
+  const settings = await readProjectSettings(settingsFilePath);
+  const nextResolvedPath = resolveConfiguredPath(settingsFilePath, sanitizedNextPath);
+  const updatedSetting = settings.projects.find((project) => project.resolvedPath === nextResolvedPath);
+  if (updatedSetting?.isValid) {
+    await ensureEventsJournalEnabled(updatedSetting.resolvedPath);
+  }
+
+  return settings;
 }
 
 export async function removeProjectSetting(settingsFilePath: string, projectPath: string): Promise<IProjectSettings> {

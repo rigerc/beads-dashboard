@@ -67,14 +67,15 @@ development commands, that working directory is the dashboard repo root.
 If `.projects.json` does not exist yet, the API falls back to automatic discovery. In that mode it scans from
 `BEADS_ROOT`, or from the current working directory when `BEADS_ROOT` is unset.
 
-| Variable                | Description                                                                                        | Default                                                                                   |
-| ----------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `HOST`                  | Interface for the API server and WebSocket server                                                  | `0.0.0.0`                                                                                 |
-| `PORT`                  | API server port                                                                                    | `3001`                                                                                    |
-| `BEADS_ROOT`            | Optional root directory to scan for Beads projects when not using `.projects.json`                 | current working directory                                                                 |
-| `CORS_ORIGIN`           | Comma-separated extra browser origins (the server's own origin is always allowed)                  | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173` |
-| `ALLOWED_HOSTS`         | Comma-separated Vite dev-server host allowlist                                                     | empty                                                                                     |
-| `LIVE_POLL_INTERVAL_MS` | How often the server checks each viewed project for outside changes (minimum `1000`, `0` disables) | `10000`                                                                                   |
+| Variable                     | Description                                                                                                                          | Default                                                                                   |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `HOST`                       | Interface for the API server and WebSocket server                                                                                    | `0.0.0.0`                                                                                 |
+| `PORT`                       | API server port                                                                                                                      | `3001`                                                                                    |
+| `BEADS_ROOT`                 | Optional root directory to scan for Beads projects when not using `.projects.json`                                                   | current working directory                                                                 |
+| `CORS_ORIGIN`                | Comma-separated extra browser origins (the server's own origin is always allowed)                                                    | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173` |
+| `ALLOWED_HOSTS`              | Comma-separated Vite dev-server host allowlist                                                                                       | empty                                                                                     |
+| `LIVE_POLL_INTERVAL_MS`      | How often the server polls the events journal for each viewed project (minimum `1000`, `0` disables live detection)                  | `10000`                                                                                   |
+| `LIVE_RECONCILE_INTERVAL_MS` | How often each viewed project is checked with a full issue-list snapshot to catch unjournaled changes (minimum `1000`, `0` disables) | `60000`                                                                                   |
 
 Optional automatic-discovery example:
 
@@ -105,12 +106,24 @@ To avoid spawning `bd` on every request, the server caches project-level data: t
 caches.
 
 To notice changes made outside the dashboard, the server polls only the projects being viewed: the one whose issue list
-is open, and the project of an issue open in the detail panel. For each it runs `bd list --json --all` every
-`LIVE_POLL_INTERVAL_MS` (10 seconds by default) and compares the output with the previous run; a newly viewed project is
-checked straight away. When the output differs, the server refreshes that project and tells connected browsers over
-`/ws`. Nothing is polled while no project is being viewed, so on **Dashboard** and **All Projects**, with no issue open,
-outside changes appear only after a refresh (`r`) or reload. Changes made in the dashboard are announced to every
-browser regardless. Set `LIVE_POLL_INTERVAL_MS` to `0` to turn outside-change detection off.
+is open, and the project of an issue open in the detail panel. For each it reads the Beads events journal with
+`bd events tail --since <cursor> --limit 500 --json` every `LIVE_POLL_INTERVAL_MS` (10 seconds by default); a newly
+viewed project is baselined straight away by draining existing journal records silently and recording its current
+issue snapshot. When new records appear (including comments), the server refreshes that project and tells connected
+browsers over `/ws`. Nothing is polled while no project is being viewed, so on **Dashboard** and **All Projects**, with
+no issue open, outside changes appear only after a refresh (`r`) or reload. Changes made in the dashboard are announced
+to every browser regardless. Set `LIVE_POLL_INTERVAL_MS` to `0` to turn outside-change detection off.
+
+Adding a project through **Manage Projects** turns on the journal by default (`bd config set events-journal true` in
+that project's `.beads/config.yaml`), and configured projects in `.projects.json` are reconciled the same way once on
+startup. Projects found by automatic discovery are not modified. If a project uses an older `bd`, has the journal
+disabled, or falls back after a large backlog, the server polls `bd list --json --all` snapshots instead so live
+updates keep working.
+
+The journal is per clone and branch: `bd dolt pull`, merges/sync, raw SQL, compaction, restore, and a reset sequence
+are not journaled. To cover those, every `LIVE_RECONCILE_INTERVAL_MS` (60 seconds by default) each viewed project is
+also checked with a full issue-list snapshot; a difference triggers one refresh and re-baselines the journal cursor.
+Set `LIVE_RECONCILE_INTERVAL_MS` to `0` to disable snapshot reconciliation, or below `1000` to clamp it to one second.
 
 ## Usage
 
