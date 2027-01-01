@@ -88,7 +88,17 @@ export interface IDependency {
   closed_at?: string | null;
 }
 
-export type DependencyType = "blocks" | "related" | "parent-child" | "discovered-from";
+export type DependencyType =
+  | "blocks"
+  | "related"
+  | "parent-child"
+  | "discovered-from"
+  | "tracks"
+  | "until"
+  | "caused-by"
+  | "validates"
+  | "relates-to"
+  | "supersedes";
 
 export interface ISsueEvent {
   id: number;

@@ -23,6 +23,7 @@ import {
   setBeadsCliRunnerForTests,
   setProjectCacheTtlsForTests,
   toggleIssuePinned,
+  updateIssueNotes,
   updateIssueStatus,
   type IProject,
 } from "../db";
@@ -67,6 +68,21 @@ function createRunner(
     recordedCommands.push({ cwd, args });
     const output = outputs.get(commandKey(cwd, args));
     assert(output, `Missing fake bd output for ${commandKey(cwd, args)}`);
+    return output;
+  };
+}
+
+function createSequenceRunner(
+  outputs: Map<string, BeadsCliExecutionResult[]>,
+  recordedCommands: IRecordedCommand[],
+): BeadsCliRunner {
+  return async (args, cwd) => {
+    recordedCommands.push({ cwd, args });
+    const key = commandKey(cwd, args);
+    const queue = outputs.get(key);
+    assert(queue, `Missing fake bd output for ${key}`);
+    const output = queue.shift();
+    assert(output, `Missing fake bd output for ${key}`);
     return output;
   };
 }
@@ -272,9 +288,12 @@ describe("bd CLI project source", () => {
           "task",
           "--assignee",
           "alex",
-          "--parent",
-          "bd-parent",
+          "--force",
         ]),
+        success(JSON.stringify([{ id: "bd-3" }])),
+      ],
+      [
+        commandKey(projectPath, ["update", "bd-3", "--parent", "bd-parent", "--json"]),
         success(JSON.stringify([{ id: "bd-3" }])),
       ],
       [
@@ -328,14 +347,122 @@ describe("bd CLI project source", () => {
           "task",
           "--assignee",
           "alex",
-          "--parent",
-          "bd-parent",
+          "--force",
         ],
       },
+      { cwd: projectPath, args: ["update", "bd-3", "--parent", "bd-parent", "--json"] },
       { cwd: projectPath, args: ["update", "bd-3", "--status", "in_progress", "--json"] },
       { cwd: projectPath, args: ["update", "bd-3", "--add-label", "Kind/Task", "--json"] },
       { cwd: projectPath, args: ["show", "bd-3", "--json", "--long"] },
       { cwd: projectPath, args: ["update", "bd-3", "--set-metadata", "pinned=false", "--json"] },
+    ]);
+  });
+
+  it("uses newer bd flags for closing issues and updating notes", async () => {
+    const projectPath = "/projects/example";
+    const recordedCommands: IRecordedCommand[] = [];
+    const outputs = new Map([
+      [
+        commandKey(projectPath, ["update", "bd-3", "--status", "closed", "--json", "--force"]),
+        success(JSON.stringify([{ id: "bd-3", status: "closed" }])),
+      ],
+      [
+        commandKey(projectPath, ["update", "bd-3", "--clear-notes", "--json"]),
+        success(JSON.stringify([{ id: "bd-3" }])),
+      ],
+      [
+        commandKey(projectPath, ["update", "bd-3", "--notes", "Updated notes", "--json", "--force"]),
+        success(JSON.stringify([{ id: "bd-3", notes: "Updated notes" }])),
+      ],
+    ]);
+    setBeadsCliRunnerForTests(createRunner(outputs, recordedCommands));
+
+    expect(await updateIssueStatus(projectPath, "bd-3", "closed")).toBe(true);
+    expect(await updateIssueNotes(projectPath, "bd-3", "")).toBe(true);
+    expect(await updateIssueNotes(projectPath, "bd-3", "Updated notes")).toBe(true);
+    expect(recordedCommands.map(({ args }) => args)).toEqual([
+      ["update", "bd-3", "--status", "closed", "--json", "--force"],
+      ["update", "bd-3", "--clear-notes", "--json"],
+      ["update", "bd-3", "--notes", "Updated notes", "--json", "--force"],
+    ]);
+  });
+
+  it("resolves latest bd blocker and status fields from list output", async () => {
+    const projectPath = "/projects/example";
+    const recordedCommands: IRecordedCommand[] = [];
+    const baseIssue = {
+      description: "",
+      priority: 2,
+      issue_type: "task",
+      assignee: null,
+      created_at: "2026-04-28T08:00:00Z",
+      updated_at: "2026-04-28T08:00:00Z",
+      closed_at: null,
+    };
+    const listOutput = [
+      {
+        ...baseIssue,
+        id: "bd-blocked",
+        title: "Blocked",
+        status: "open",
+        dependency_count: 1,
+        dependencies: [{ issue_id: "bd-blocked", depends_on_id: "bd-blocker", type: "blocks" }],
+      },
+      {
+        ...baseIssue,
+        id: "bd-ready",
+        title: "Ready",
+        status: "open",
+        dependency_count: 1,
+        dependencies: [{ issue_id: "bd-ready", depends_on_id: "bd-closed", type: "blocks" }],
+      },
+      {
+        ...baseIssue,
+        id: "bd-related",
+        title: "Related",
+        status: "open",
+        dependency_count: 0,
+        dependencies: [{ issue_id: "bd-related", depends_on_id: "bd-blocker", type: "related" }],
+      },
+      { ...baseIssue, id: "bd-blocker", title: "Blocker", status: "open", dependency_count: 0 },
+      { ...baseIssue, id: "bd-closed", title: "Closed blocker", status: "closed", dependency_count: 0 },
+      { ...baseIssue, id: "bd-pinned", title: "Pinned status", status: "pinned", dependency_count: 0 },
+      { ...baseIssue, id: "bd-hooked", title: "Hooked", status: "hooked", dependency_count: 0 },
+    ];
+    const outputs = new Map([
+      [
+        commandKey(projectPath, ["list", "--json", "--all", "--no-pager", "--limit", "0"]),
+        success(JSON.stringify(listOutput)),
+      ],
+    ]);
+    setBeadsCliRunnerForTests(createRunner(outputs, recordedCommands));
+
+    const issues = await getProjectIssues(projectPath);
+    const blockedIssues = await getBlockedIssues(projectPath);
+    const readyIssues = await getReadyIssues(projectPath);
+
+    const byId = new Map(issues.map((issue) => [issue.id, issue]));
+    expect(byId.get("bd-blocked")).toEqual(
+      expect.objectContaining({ status: "blocked", blockedByCount: 1, isReady: false }),
+    );
+    expect(byId.get("bd-ready")).toEqual(expect.objectContaining({ status: "open", blockedByCount: 0, isReady: true }));
+    expect(byId.get("bd-related")).toEqual(
+      expect.objectContaining({ status: "open", blockedByCount: 0, isReady: true }),
+    );
+    expect(byId.get("bd-pinned")).toEqual(
+      expect.objectContaining({ status: "open", blockedByCount: 0, isReady: false }),
+    );
+    expect(byId.get("bd-hooked")).toEqual(
+      expect.objectContaining({ status: "in_progress", blockedByCount: 0, isReady: false }),
+    );
+    expect(blockedIssues).toEqual([
+      expect.objectContaining({ id: "bd-blocked", status: "blocked", blocked_by_count: 1, blockedByCount: 1 }),
+    ]);
+    expect(readyIssues.map((issue) => issue.id)).toEqual(["bd-ready", "bd-related", "bd-blocker"]);
+    expect(recordedCommands.map(({ args }) => args)).toEqual([
+      ["list", "--json", "--all", "--no-pager", "--limit", "0"],
+      ["list", "--json", "--all", "--no-pager", "--limit", "0"],
+      ["list", "--json", "--all", "--no-pager", "--limit", "0"],
     ]);
   });
 });
@@ -436,6 +563,56 @@ describe("lastUpdatedAt cache", () => {
     await getProjectStats([project]);
 
     expect(countCommandsStartingWith(recordedCommands, "list")).toBe(2);
+  });
+});
+
+describe("bd schema migration", () => {
+  it("migrates a project schema mismatch and retries the refused command", async () => {
+    const projectPath = createTempRoot();
+    const recordedCommands: IRecordedCommand[] = [];
+    const schemaMismatch: BeadsCliExecutionResult = {
+      exitCode: 1,
+      stdout: JSON.stringify({
+        error:
+          "database schema is at v66; this bd requires v75 (9 pending migration(s)), and bd no longer migrates a database without explicit consent",
+        migrate_consent: { human_decision_required: true, options: [{ commands: ["bd migrate schema"] }] },
+      }),
+      stderr: "",
+    };
+    const outputs = new Map<string, BeadsCliExecutionResult[]>([
+      [commandKey(projectPath, ["status", "--json"]), [schemaMismatch, statusOutput(2, 1)]],
+      [commandKey(projectPath, ["migrate", "schema"]), [success("✓ Schema already at v75\n")]],
+    ]);
+    setBeadsCliRunnerForTests(createSequenceRunner(outputs, recordedCommands));
+
+    const summary = await getProjectStatusSummary(projectPath);
+
+    expect(summary.total_issues).toBe(2);
+    expect(recordedCommands).toEqual([
+      { cwd: projectPath, args: ["status", "--json"] },
+      { cwd: projectPath, args: ["migrate", "schema"] },
+      { cwd: projectPath, args: ["status", "--json"] },
+    ]);
+  });
+
+  it("reports historical SQLite workspaces without attempting schema migration", async () => {
+    const projectPath = createTempRoot();
+    const recordedCommands: IRecordedCommand[] = [];
+    const outputs = new Map([
+      [
+        commandKey(projectPath, ["status", "--json"]),
+        {
+          exitCode: 1,
+          stdout: "",
+          stderr:
+            "Error: historical SQLite workspace detected; explicit migration is required before this bd version can open or modify the workspace.",
+        },
+      ],
+    ]);
+    setBeadsCliRunnerForTests(createRunner(outputs, recordedCommands));
+
+    await expect(getProjectStatusSummary(projectPath)).rejects.toThrow("historical SQLite workspace detected");
+    expect(recordedCommands).toEqual([{ cwd: projectPath, args: ["status", "--json"] }]);
   });
 });
 

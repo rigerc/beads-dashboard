@@ -1,6 +1,9 @@
+import { createAutoMigratingBeadsCliRunner } from "./bdMigration";
 import type { CommentId, IComment, IDependency, IEpicChild, IIssue } from "./db";
 
 const BEADS_CLI_TIMEOUT_MS = 10_000;
+// Schema migrations can rewrite a whole database and legitimately take longer.
+const BEADS_MIGRATION_TIMEOUT_MS = 120_000;
 
 type BeadsCliCommandArgs = string[];
 
@@ -132,12 +135,26 @@ function normalizeIssueStatus(status: string | undefined): IIssue["status"] {
   ) {
     return status;
   }
+  if (status === "hooked") {
+    return "in_progress";
+  }
 
   return "open";
 }
 
 function normalizeDependencyType(type: string | undefined): IDependency["type"] {
-  if (type === "blocks" || type === "related" || type === "parent-child" || type === "discovered-from") {
+  if (
+    type === "blocks" ||
+    type === "related" ||
+    type === "parent-child" ||
+    type === "discovered-from" ||
+    type === "tracks" ||
+    type === "until" ||
+    type === "caused-by" ||
+    type === "validates" ||
+    type === "relates-to" ||
+    type === "supersedes"
+  ) {
     return type;
   }
 
@@ -273,6 +290,38 @@ function normalizeBdComment(value: unknown): IComment[] {
   ];
 }
 
+function countActiveShowBlockers(value: JsonObject, dependencies: unknown[]): number {
+  // Newer bd includes target status on each dependency and counts all edge types
+  // in dependency_count. Count only active blocking edges.
+  let hasTypedDependency = false;
+  let activeBlockers = 0;
+  for (const dependency of dependencies) {
+    if (!isJsonObject(dependency)) {
+      continue;
+    }
+
+    const dependencyType = getStringProperty(dependency, "dependency_type");
+    if (dependencyType === undefined) {
+      continue;
+    }
+    hasTypedDependency = true;
+    if (dependencyType !== "blocks") {
+      continue;
+    }
+    if (getStringProperty(dependency, "status") === "closed") {
+      continue;
+    }
+    activeBlockers += 1;
+  }
+
+  if (hasTypedDependency) {
+    return activeBlockers;
+  }
+
+  const parentChildDependencies = dependencies.filter(isParentChildDependency);
+  return Math.max((getNumberProperty(value, "dependency_count") ?? 0) - parentChildDependencies.length, 0);
+}
+
 function normalizeBdIssue(value: unknown, includeRelated: boolean): IIssue {
   if (!isJsonObject(value)) {
     throw new Error("bd show returned an issue with an unexpected shape");
@@ -284,7 +333,8 @@ function normalizeBdIssue(value: unknown, includeRelated: boolean): IIssue {
   }
 
   const createdAt = getStringProperty(value, "created_at") || "";
-  const status = normalizeIssueStatus(getStringProperty(value, "status"));
+  const rawStatus = getStringProperty(value, "status");
+  const status = normalizeIssueStatus(rawStatus);
   const issue: IIssue = {
     id,
     title: getStringProperty(value, "title") || id,
@@ -372,11 +422,7 @@ function normalizeBdIssue(value: unknown, includeRelated: boolean): IIssue {
       }
     }
 
-    // `bd show` counts parent-child edges in dependency_count; `bd list` and `bd ready` do not.
-    const blockedByCount = Math.max(
-      (getNumberProperty(value, "dependency_count") ?? 0) - parentChildDependencies.length,
-      0,
-    );
+    const blockedByCount = countActiveShowBlockers(value, dependencies);
     issue.dependencies = dependencies
       .filter((dependency) => !isParentChildDependency(dependency))
       .flatMap((dependency) => normalizeBdDependency(id, dependency));
@@ -384,7 +430,11 @@ function normalizeBdIssue(value: unknown, includeRelated: boolean): IIssue {
     issue.blockedBy = [];
     issue.events = [];
     issue.comments = getArrayProperty(value, "comments").flatMap(normalizeBdComment);
-    issue.isReady = status === "open" && blockedByCount === 0;
+    const isStoredOpen = rawStatus === undefined || rawStatus === "open";
+    if (isStoredOpen && blockedByCount > 0) {
+      issue.status = "blocked";
+    }
+    issue.isReady = isStoredOpen && blockedByCount === 0;
     issue.blockedByCount = blockedByCount;
   }
 
@@ -469,6 +519,11 @@ function parseBdHistoryResponse(stdout: string, issueId: string): IIssueEvent[] 
   }
 
   const payload = unwrapBdJsonEnvelope(parsed);
+  if (payload === null) {
+    // Newer bd returns JSON null when the issue has no Dolt history (for
+    // example a workspace nested inside another git repository).
+    return [];
+  }
   if (!Array.isArray(payload)) {
     throw new Error(`bd history JSON for ${issueId} was not an array`);
   }
@@ -498,7 +553,7 @@ export async function runBeadsCli(args: BeadsCliCommandArgs, cwd: string): Promi
     },
     stdout: "pipe",
     stderr: "pipe",
-    timeout: BEADS_CLI_TIMEOUT_MS,
+    timeout: args[0] === "migrate" ? BEADS_MIGRATION_TIMEOUT_MS : BEADS_CLI_TIMEOUT_MS,
     killSignal: "SIGTERM",
   });
 
@@ -511,13 +566,21 @@ export async function runBeadsCli(args: BeadsCliCommandArgs, cwd: string): Promi
   return { exitCode, stdout, stderr };
 }
 
+const defaultRunner = createAutoMigratingBeadsCliRunner(runBeadsCli, {
+  onMigration: (projectPath, result) => {
+    if (result.status === "migrated") {
+      console.log(`Migrated Beads schema in ${projectPath}`);
+    }
+  },
+});
+
 export async function getIssueFromBeadsCli(
   projectPath: string,
   issueId: string,
   options: GetIssueFromBeadsCliOptions = {},
 ): Promise<IIssue | null> {
   const includeRelated = options.includeRelated === true;
-  const runner = options.runner || runBeadsCli;
+  const runner = options.runner || defaultRunner;
   const showArgs = ["show", issueId, "--json", "--long"];
   if (includeRelated) {
     // Newer bd versions omit comment bodies from JSON unless explicitly requested.

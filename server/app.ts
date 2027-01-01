@@ -8,7 +8,7 @@ import http from "http";
 import { WebSocketServer, WebSocket } from "ws";
 import {
   scanForProjects,
-  getProjectStats,
+  getAvailableProjectStats,
   getProjectIssues,
   getAllIssues,
   updateIssueStatus,
@@ -108,7 +108,7 @@ export async function loadProjects(): Promise<IProject[]> {
   const settingsExist = projectSettingsFileExists(PROJECT_SETTINGS_PATH);
   const projects = settingsExist
     ? await getConfiguredProjects(PROJECT_SETTINGS_PATH)
-    : await getProjectStats(await scanForProjects(ROOT_DIR));
+    : await getAvailableProjectStats(await scanForProjects(ROOT_DIR));
   if (settingsExist) {
     // Configured projects are reconciled once per process; failures fall back to snapshot polling.
     await Promise.all(projects.map((project) => ensureEventsJournalEnabled(project.path)));

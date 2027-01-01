@@ -99,6 +99,26 @@ Issue detail reads use `bd show --json --long --include-comments`; newer `bd` ve
 unless `--include-comments` is explicitly passed. The server does not read Beads storage files directly. If a path does
 not work with `bd where --json`, the dashboard does not treat it as a supported project.
 
+Compatibility with newer `bd`: dashboard-generated UUID issue IDs are created with `bd create --force`, and a parent is
+linked with a follow-up `bd update --parent` because newer `bd` rejects combining `--id` with `--parent`. Replacing
+notes, closing issues with open children or blockers, and clearing notes use the newer `bd update --force` and
+`--clear-notes` flags. Newer `bd` lists dependency-blocked issues with stored status `open` and keeps closed blocker
+edges in `dependency_count`, so the server derives active blockers and ready state from the list's dependency rows.
+Ready and blocked views, plus those counts in project statistics, are derived from the same full `bd list --all`
+output: `bd ready` and `bd blocked` treat blocking edges between different ID prefixes (including two dashboard-created
+UUIDs) as external and ignore them. The additional `pinned` and `hooked` statuses map to `open` and `in_progress` for
+the dashboard status model. The dashboard uses `bd list --all`, so system/ephemeral types that `bd` hides by default
+(such as `gate` and `message`) are not shown.
+
+Projects with a pending `bd` database schema are migrated automatically on load. When a project command is refused
+because its schema is behind the installed `bd` version, the server runs the explicit `bd migrate schema` consent
+command (with a 120-second timeout), then retries the refused command once. Concurrent commands for one project share a
+single migration attempt, and a failed migration is retried after 60 seconds rather than on every request. A failed or
+unsupported migration is reported as that project's load error and does not prevent other configured or discovered
+projects from loading. Pre-Dolt historical SQLite workspaces are not migrated automatically; they require the
+cross-era upgrade path from the `bd` documentation, and the dashboard reports the unsupported workspace instead of
+modifying it.
+
 To avoid spawning `bd` on every request, the server caches project-level data: the project list for 30 seconds
 (concurrent requests share a reload, and `GET /api/projects?refresh=1` forces one), each project's status summary for
 30 seconds, the most recently updated issue timestamp for 5 minutes, and `bd where` results for configured paths for
@@ -246,6 +266,14 @@ bun run validate
 
 `bun run validate` is the canonical root check. It runs linting, the production build, the frontend Vitest unit and Bun Storybook
 browser suite, and the Bun server suite.
+
+The server suite includes `server/__tests__/bdCliCompatibility.test.ts`, which creates a temporary Beads project with
+the installed `bd` CLI and exercises discovery, UUID creation, relationships, labels, notes, comments, pinning,
+closing, deletion, and blocker-aware views through the production server functions. The test runs whenever `bd` is on
+`PATH` and is skipped automatically on machines without `bd` (including CI environments that do not install it). Run
+it directly with `bun test server/__tests__/bdCliCompatibility.test.ts`. Schema auto-migration detection and retry
+behavior are covered by `bun test server/__tests__/bdMigration.test.ts`; the CLI compatibility regression tests remain
+in `bun test server/__tests__/db.test.ts` and `bun test server/__tests__/projectSettings.test.ts`.
 
 ### Storybook MCP
 

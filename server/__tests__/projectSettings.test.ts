@@ -55,6 +55,21 @@ function countCommandsStartingWith(commands: IRecordedCommand[], firstArg: strin
   return commands.filter((command) => command.args[0] === firstArg).length;
 }
 
+function createSequenceRunner(
+  outputs: Map<string, BeadsCliExecutionResult[]>,
+  recordedCommands: IRecordedCommand[],
+): BeadsCliRunner {
+  return async (args, cwd) => {
+    recordedCommands.push({ cwd, args });
+    const key = commandKey(cwd, args);
+    const queue = outputs.get(key);
+    assert(queue, `Missing fake bd output for ${key}`);
+    const output = queue.shift();
+    assert(output, `Missing fake bd output for ${key}`);
+    return output;
+  };
+}
+
 function success(stdout: string): BeadsCliExecutionResult {
   return { exitCode: 0, stdout, stderr: "" };
 }
@@ -227,6 +242,136 @@ describe("projectSettings", () => {
       },
     ]);
     expect(await getConfiguredProjects(settingsPath)).toEqual([]);
+  });
+
+  it("migrates a configured project schema mismatch before loading it", async () => {
+    const rootPath = createTempRoot();
+    const alphaPath = createProjectDirectory(rootPath, "alpha");
+    const settingsPath = join(rootPath, ".projects.json");
+    const recordedCommands: IRecordedCommand[] = [];
+    const outputs = new Map<string, BeadsCliExecutionResult[]>([
+      [
+        commandKey(alphaPath, ["where", "--json"]),
+        [success(JSON.stringify({ schema_version: 1, path: `${alphaPath}/.beads` }))],
+      ],
+      [
+        commandKey(alphaPath, ["status", "--json"]),
+        [
+          {
+            exitCode: 1,
+            stdout: JSON.stringify({
+              error:
+                "database schema is at v66; this bd requires v75 (9 pending migration(s)), and bd no longer migrates a database without explicit consent",
+              migrate_consent: { human_decision_required: true, options: [{ commands: ["bd migrate schema"] }] },
+            }),
+            stderr: "",
+          },
+          success(JSON.stringify({ schema_version: 1, summary: { total_issues: 2, closed_issues: 0 } })),
+        ],
+      ],
+      [commandKey(alphaPath, ["migrate", "schema"]), [success("✓ Schema already at v75\n")]],
+      [
+        commandKey(alphaPath, ["list", "--json", "--all", "--no-pager", "--sort", "updated", "--limit", "1"]),
+        [success("[]")],
+      ],
+    ]);
+    setBeadsCliRunnerForTests(createSequenceRunner(outputs, recordedCommands));
+    writeFileSync(settingsPath, JSON.stringify({ projects: [{ path: "./alpha" }] }, null, 2) + "\n");
+
+    const settings = await readProjectSettings(settingsPath);
+    const projects = await getConfiguredProjects(settingsPath);
+
+    expect(settings.projects).toEqual([
+      {
+        path: "./alpha",
+        resolvedPath: alphaPath,
+        name: "alpha",
+        issueCount: 2,
+        isValid: true,
+        error: null,
+      },
+    ]);
+    expect(projects.map((project) => project.name)).toEqual(["alpha"]);
+    expect(recordedCommands.map(({ args }) => args)).toEqual([
+      ["where", "--json"],
+      ["status", "--json"],
+      ["migrate", "schema"],
+      ["status", "--json"],
+      ["list", "--json", "--all", "--no-pager", "--sort", "updated", "--limit", "1"],
+    ]);
+  });
+
+  it("keeps other configured projects available when one cannot be migrated", async () => {
+    const rootPath = createTempRoot();
+    const alphaPath = createProjectDirectory(rootPath, "alpha");
+    const betaPath = createProjectDirectory(rootPath, "beta");
+    const settingsPath = join(rootPath, ".projects.json");
+    const recordedCommands: IRecordedCommand[] = [];
+    const outputs = new Map([
+      [
+        commandKey(alphaPath, ["where", "--json"]),
+        success(JSON.stringify({ schema_version: 1, path: `${alphaPath}/.beads` })),
+      ],
+      [
+        commandKey(alphaPath, ["status", "--json"]),
+        {
+          exitCode: 1,
+          stdout: JSON.stringify({
+            error:
+              "database schema is at v66; this bd requires v75, and bd no longer migrates a database without explicit consent",
+            migrate_consent: { human_decision_required: true },
+          }),
+          stderr: "",
+        },
+      ],
+      [
+        commandKey(alphaPath, ["migrate", "schema"]),
+        {
+          exitCode: 1,
+          stdout: "",
+          stderr: "historical SQLite workspace detected; explicit migration is required",
+        },
+      ],
+      [
+        commandKey(betaPath, ["where", "--json"]),
+        success(JSON.stringify({ schema_version: 1, path: `${betaPath}/.beads` })),
+      ],
+      [
+        commandKey(betaPath, ["status", "--json"]),
+        success(JSON.stringify({ schema_version: 1, summary: { total_issues: 1, closed_issues: 0 } })),
+      ],
+      [
+        commandKey(betaPath, ["list", "--json", "--all", "--no-pager", "--sort", "updated", "--limit", "1"]),
+        success("[]"),
+      ],
+    ]);
+    setBeadsCliRunnerForTests(createRunner(outputs, recordedCommands));
+    writeFileSync(
+      settingsPath,
+      JSON.stringify({ projects: [{ path: alphaPath }, { path: betaPath }] }, null, 2) + "\n",
+    );
+
+    const settings = await readProjectSettings(settingsPath);
+    const projects = await getConfiguredProjects(settingsPath);
+
+    expect(settings.projects[0]).toEqual({
+      path: alphaPath,
+      resolvedPath: alphaPath,
+      name: "alpha",
+      issueCount: undefined,
+      isValid: false,
+      error: expect.stringContaining("Failed to load Beads project"),
+    });
+    expect(settings.projects[0].error).toContain("Automatic migration is not supported");
+    expect(settings.projects[1]).toEqual({
+      path: betaPath,
+      resolvedPath: betaPath,
+      name: "beta",
+      issueCount: 1,
+      isValid: true,
+      error: null,
+    });
+    expect(projects.map((project) => project.name)).toEqual(["beta"]);
   });
 
   it("adds, updates, and removes configured project paths", async () => {

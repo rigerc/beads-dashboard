@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
+import { createAutoMigratingBeadsCliRunner } from "./bdMigration";
 import { TtlCache } from "./cache";
 import {
   getIssueFromBeadsCli,
@@ -100,7 +101,17 @@ const SKIP_DIRS = new Set([
   "venv",
 ]);
 
-let beadsCliRunner: BeadsCliRunner = runBeadsCli;
+function wrapBeadsCliRunner(runner: BeadsCliRunner): BeadsCliRunner {
+  return createAutoMigratingBeadsCliRunner(runner, {
+    onMigration: (projectPath, result) => {
+      if (result.status === "migrated") {
+        console.log(`Migrated Beads schema in ${projectPath}`);
+      }
+    },
+  });
+}
+
+let beadsCliRunner: BeadsCliRunner = wrapBeadsCliRunner(runBeadsCli);
 
 export interface IProject {
   name: string;
@@ -156,10 +167,22 @@ export interface IIssue {
   blockedByCount?: number;
 }
 
+export type DependencyType =
+  | "blocks"
+  | "related"
+  | "parent-child"
+  | "discovered-from"
+  | "tracks"
+  | "until"
+  | "caused-by"
+  | "validates"
+  | "relates-to"
+  | "supersedes";
+
 export interface IDependency {
   issue_id: string;
   depends_on_id: string;
-  type: "blocks" | "related" | "parent-child" | "discovered-from";
+  type: DependencyType;
   created_at: string;
   created_by: string;
   title?: string;
@@ -322,18 +345,28 @@ function normalizeIssueStatus(status: string | undefined): IIssue["status"] {
   ) {
     return status;
   }
+  if (status === "hooked") {
+    return "in_progress";
+  }
 
   return "open";
 }
 
-function normalizeIssue(value: unknown): IIssue[] {
+interface INormalizedIssueEntry {
+  raw: IJsonObjectMap;
+  issue: IIssue;
+}
+
+type BlockerStateMode = "list" | "blocked" | "ready";
+
+function normalizeIssueEntry(value: unknown): INormalizedIssueEntry | null {
   if (!isJsonObject(value)) {
-    return [];
+    return null;
   }
 
   const id = getStringProperty(value, "id");
   if (!id) {
-    return [];
+    return null;
   }
 
   const createdAt = getStringProperty(value, "created_at") || "";
@@ -360,12 +393,6 @@ function normalizeIssue(value: unknown): IIssue[] {
     issue.parent = parent;
   }
 
-  const dependencyCount = getNumberProperty(value, "dependency_count");
-  if (dependencyCount !== undefined) {
-    issue.blockedByCount = dependencyCount;
-    issue.isReady = issue.status === "open" && dependencyCount === 0;
-  }
-
   const pinnedNumber = getNumberProperty(value, "pinned");
   if (pinnedNumber !== undefined) {
     issue.pinned = pinnedNumber;
@@ -382,7 +409,106 @@ function normalizeIssue(value: unknown): IIssue[] {
     issue.pinned = isPinnedInMetadata ? 1 : 0;
   }
 
-  return [issue];
+  return { raw: value, issue };
+}
+
+function normalizeIssueValues(values: unknown[]): INormalizedIssueEntry[] {
+  const entries: INormalizedIssueEntry[] = [];
+  for (const value of values) {
+    const entry = normalizeIssueEntry(value);
+    if (entry) {
+      entries.push(entry);
+    }
+  }
+  return entries;
+}
+
+function normalizeIssue(value: unknown): IIssue[] {
+  const entry = normalizeIssueEntry(value);
+  if (!entry) {
+    return [];
+  }
+
+  return [entry.issue];
+}
+
+function getDependencyType(dependency: IJsonObjectMap): string | undefined {
+  return getStringProperty(dependency, "type") ?? getStringProperty(dependency, "dependency_type");
+}
+
+/**
+ * Newer bd versions leave blocked issues with a stored `open` status and count
+ * all blocking edges in `dependency_count`, including edges to closed blockers.
+ * Resolve active blockers from the list's dependency rows instead.
+ */
+function countActiveBlockersFromDependencies(raw: IJsonObjectMap, statusById: Map<string, string>): number | undefined {
+  const dependencyValue = getProperty(raw, "dependencies");
+  if (!Array.isArray(dependencyValue)) {
+    return undefined;
+  }
+
+  let hasTypedDependency = false;
+  let count = 0;
+  for (const dependency of dependencyValue) {
+    if (!isJsonObject(dependency)) {
+      continue;
+    }
+
+    const dependencyType = getDependencyType(dependency);
+    if (dependencyType === undefined) {
+      continue;
+    }
+    hasTypedDependency = true;
+    if (dependencyType !== "blocks") {
+      continue;
+    }
+
+    const targetId = getStringProperty(dependency, "depends_on_id") ?? getStringProperty(dependency, "id");
+    const targetStatus = targetId ? statusById.get(targetId) : undefined;
+    if (targetStatus !== "closed") {
+      count += 1;
+    }
+  }
+
+  return hasTypedDependency ? count : undefined;
+}
+
+function getActiveBlockerCount(entry: INormalizedIssueEntry, statusById: Map<string, string>): number {
+  const fromDependencies = countActiveBlockersFromDependencies(entry.raw, statusById);
+  if (fromDependencies !== undefined) {
+    return fromDependencies;
+  }
+
+  const blockedByCount = getNumberProperty(entry.raw, "blocked_by_count");
+  if (blockedByCount !== undefined) {
+    return blockedByCount;
+  }
+
+  return getNumberProperty(entry.raw, "dependency_count") ?? 0;
+}
+
+function applyBlockerState(entries: INormalizedIssueEntry[], mode: BlockerStateMode): IIssue[] {
+  if (mode === "ready") {
+    return entries.map(({ issue }) => ({ ...issue, blockedByCount: 0, isReady: true }));
+  }
+
+  const statusById = new Map(entries.map(({ issue }) => [issue.id, issue.status]));
+  return entries.map((entry) => {
+    const activeBlockers = getActiveBlockerCount(entry, statusById);
+    const rawStatus = getStringProperty(entry.raw, "status");
+    const isStoredOpen = rawStatus === undefined || rawStatus === "open";
+    const status: IIssue["status"] = isStoredOpen && activeBlockers > 0 ? "blocked" : entry.issue.status;
+    return {
+      ...entry.issue,
+      status,
+      blockedByCount: activeBlockers,
+      isReady: isStoredOpen && activeBlockers === 0,
+    };
+  });
+}
+
+function normalizeIssuesWithBlockerState(values: unknown[], mode: BlockerStateMode): IIssue[] {
+  return applyBlockerState(normalizeIssueValues(values), mode);
 }
 
 function countLabels(issues: IIssue[]): ILabelCount[] {
@@ -528,8 +654,16 @@ function summarizeIssues(issues: IIssue[], summary: IStatusSummary): IProjectSta
     open: summary.open_issues ?? issues.filter((issue) => issue.status === "open").length,
     in_progress: summary.in_progress_issues ?? issues.filter((issue) => issue.status === "in_progress").length,
     closed: summary.closed_issues ?? issues.filter((issue) => issue.status === "closed").length,
-    blocked: summary.blocked_issues ?? issues.filter((issue) => issue.status === "blocked").length,
-    ready: summary.ready_issues ?? issues.filter((issue) => issue.isReady === true).length,
+    // `bd status` treats dependencies between issues with different ID prefixes
+    // (such as dashboard-created UUIDs) as external and can report stale
+    // blocked/ready counts, so derive these from the resolved issue list.
+    blocked: issues.filter(
+      (issue) =>
+        issue.issue_type !== "epic" &&
+        issue.status !== "closed" &&
+        (issue.status === "blocked" || (issue.blockedByCount ?? 0) > 0),
+    ).length,
+    ready: issues.filter((issue) => issue.issue_type !== "epic" && issue.isReady === true).length,
     overdue: summary.overdue_issues ?? 0,
     byPriority,
     byType,
@@ -537,7 +671,7 @@ function summarizeIssues(issues: IIssue[], summary: IStatusSummary): IProjectSta
 }
 
 export function setBeadsCliRunnerForTests(runner: BeadsCliRunner): void {
-  beadsCliRunner = runner;
+  beadsCliRunner = wrapBeadsCliRunner(runner);
 }
 
 /** Runs `bd` through the same injectable runner as the rest of the server. */
@@ -546,7 +680,7 @@ export function runBeadsCliCommand(args: string[], cwd: string): Promise<BeadsCl
 }
 
 export function resetBeadsCliRunnerForTests(): void {
-  beadsCliRunner = runBeadsCli;
+  beadsCliRunner = wrapBeadsCliRunner(runBeadsCli);
 }
 
 export function clearStatusSummaryCache(): void {
@@ -665,17 +799,10 @@ export async function scanForProjects(rootDir: string): Promise<IProject[]> {
   return Array.from(projectsByPath.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function getProjectIssues(projectPath: string, options: IProjectIssuesOptions = {}): Promise<IIssue[]> {
-  if (options.status === "ready") {
-    return applyPagination(await getReadyIssues(projectPath), options);
-  }
-  if (options.status === "blocked") {
-    return applyPagination(await getBlockedIssues(projectPath), options);
-  }
-
+async function fetchNormalizedProjectIssues(projectPath: string, status?: string): Promise<IIssue[]> {
   const args = ["list", "--json", "--all", "--no-pager", "--limit", "0"];
-  if (options.status && options.status !== "all") {
-    args.push("--status", options.status);
+  if (status && status !== "all") {
+    args.push("--status", status);
   }
 
   const stdout = await runCli(args, projectPath, "bd list");
@@ -684,7 +811,19 @@ export async function getProjectIssues(projectPath: string, options: IProjectIss
     throw new Error("bd list JSON was not an array");
   }
 
-  return applyPagination(sortIssues(payload.flatMap(normalizeIssue)), options);
+  return normalizeIssuesWithBlockerState(payload, "list");
+}
+
+export async function getProjectIssues(projectPath: string, options: IProjectIssuesOptions = {}): Promise<IIssue[]> {
+  if (options.status === "ready") {
+    return applyPagination(await getReadyIssues(projectPath), options);
+  }
+  if (options.status === "blocked") {
+    return applyPagination(await getBlockedIssues(projectPath), options);
+  }
+
+  const issues = await fetchNormalizedProjectIssues(projectPath, options.status);
+  return applyPagination(sortIssues(issues), options);
 }
 
 export interface IProjectChangeSnapshot {
@@ -740,6 +879,28 @@ export async function getProjectStats(projects: IProject[], options: IProjectSta
   );
 }
 
+/**
+ * Stats for the projects that load successfully. Used for auto-discovered
+ * projects so one unreadable or unmigratable workspace does not hide the rest.
+ */
+export async function getAvailableProjectStats(
+  projects: IProject[],
+  options: IProjectStatsOptions = {},
+): Promise<IProject[]> {
+  const results = await Promise.all(
+    projects.map(async (project) => {
+      try {
+        return await getProjectStats([project], options);
+      } catch (error) {
+        console.error(`Skipping Beads project ${project.path}:`, error);
+        return [];
+      }
+    }),
+  );
+
+  return results.flat();
+}
+
 // `bd list --sort updated` puts the most recently updated issue first, so one row is enough.
 const LAST_UPDATED_ISSUE_ARGS: BeadsCliArgs = [
   "list",
@@ -778,6 +939,10 @@ export async function getDetailedProjectStats(projectPath: string): Promise<IPro
   return summarizeIssues(issues, summary);
 }
 
+function isUnsupportedFlagError(stderr: string, flagName: string): boolean {
+  return /unknown flag|flag provided but not defined|unknown shorthand flag/i.test(stderr) && stderr.includes(flagName);
+}
+
 export async function createIssue(projectPath: string, data: ICreateIssueData): Promise<boolean> {
   const args = ["create", "--id", data.id, "--title", data.title, "--json"];
   if (data.description !== undefined) {
@@ -792,12 +957,24 @@ export async function createIssue(projectPath: string, data: ICreateIssueData): 
   if (data.assignee !== undefined) {
     args.push("--assignee", data.assignee);
   }
-  if (data.parent !== undefined) {
-    args.push("--parent", data.parent);
+  // Dashboard-created IDs are UUIDs, which do not match the project's issue prefix.
+  // Newer bd requires --force for them and rejects combining --id with --parent.
+  args.push("--force");
+
+  let result = await beadsCliRunner(args, projectPath);
+  if (result.exitCode !== 0 && isUnsupportedFlagError(result.stderr, "--force")) {
+    result = await beadsCliRunner(args.slice(0, -1), projectPath);
+  }
+  if (result.exitCode !== 0) {
+    return false;
   }
 
-  const result = await beadsCliRunner(args, projectPath);
-  return result.exitCode === 0;
+  if (data.parent !== undefined) {
+    const parentResult = await beadsCliRunner(["update", data.id, "--parent", data.parent, "--json"], projectPath);
+    return parentResult.exitCode === 0;
+  }
+
+  return true;
 }
 
 async function updateIssueField(
@@ -814,7 +991,22 @@ async function updateIssueField(
 }
 
 export async function updateIssueStatus(projectPath: string, issueId: string, status: string): Promise<boolean> {
-  return updateIssueField(projectPath, issueId, "--status", status);
+  if (status !== "closed") {
+    return updateIssueField(projectPath, issueId, "--status", status);
+  }
+
+  // Newer bd refuses to close a parent with open children or a live blocker without --force.
+  const forcedArgs = ["update", issueId, "--status", status, "--json", "--force"];
+  const forcedResult = await beadsCliRunner(forcedArgs, projectPath);
+  if (forcedResult.exitCode === 0) {
+    return true;
+  }
+  if (!isUnsupportedFlagError(forcedResult.stderr, "--force")) {
+    return false;
+  }
+
+  const legacyResult = await beadsCliRunner(forcedArgs.slice(0, -1), projectPath);
+  return legacyResult.exitCode === 0;
 }
 
 export async function updateIssuePriority(projectPath: string, issueId: string, priority: number): Promise<boolean> {
@@ -834,7 +1026,30 @@ export async function updateIssueDescription(
 }
 
 export async function updateIssueNotes(projectPath: string, issueId: string, notes: string): Promise<boolean> {
-  return updateIssueField(projectPath, issueId, "--notes", notes);
+  if (notes.length === 0) {
+    const clearResult = await beadsCliRunner(["update", issueId, "--clear-notes", "--json"], projectPath);
+    if (clearResult.exitCode === 0) {
+      return true;
+    }
+    if (!isUnsupportedFlagError(clearResult.stderr, "--clear-notes")) {
+      return false;
+    }
+
+    const legacyResult = await beadsCliRunner(["update", issueId, "--notes", "", "--json"], projectPath);
+    return legacyResult.exitCode === 0;
+  }
+
+  // Newer bd refuses to replace non-empty notes without --force.
+  const forcedResult = await beadsCliRunner(["update", issueId, "--notes", notes, "--json", "--force"], projectPath);
+  if (forcedResult.exitCode === 0) {
+    return true;
+  }
+  if (!isUnsupportedFlagError(forcedResult.stderr, "--force")) {
+    return false;
+  }
+
+  const legacyResult = await beadsCliRunner(["update", issueId, "--notes", notes, "--json"], projectPath);
+  return legacyResult.exitCode === 0;
 }
 
 export async function updateIssueDueDate(projectPath: string, issueId: string, dueAt: string | null): Promise<boolean> {
@@ -873,25 +1088,25 @@ export async function getAllLabels(projectPath: string): Promise<ILabelCount[]> 
 }
 
 export async function getReadyIssues(projectPath: string): Promise<IIssue[]> {
-  const stdout = await runCli(["ready", "--json", "--limit", "0"], projectPath, "bd ready");
-  const payload = parseJsonPayload(stdout, "bd ready");
-  if (!Array.isArray(payload)) {
-    throw new Error("bd ready JSON was not an array");
-  }
+  // Derive ready work from the full list instead of `bd ready`: bd ignores
+  // blocking edges whose endpoints have different ID prefixes, which includes
+  // every pair of dashboard-created UUID issues.
+  const issues = await fetchNormalizedProjectIssues(projectPath);
 
   // Epics are containers, so they are not actionable ready work even though bd lists them.
-  return sortIssues(payload.flatMap(normalizeIssue)).filter((issue) => issue.issue_type !== "epic");
+  return sortIssues(issues).filter((issue) => issue.issue_type !== "epic" && issue.isReady === true);
 }
 
 export async function getBlockedIssues(projectPath: string): Promise<IBlockedIssue[]> {
-  const stdout = await runCli(["blocked", "--json"], projectPath, "bd blocked");
-  const payload = parseJsonPayload(stdout, "bd blocked");
-  if (!Array.isArray(payload)) {
-    throw new Error("bd blocked JSON was not an array");
-  }
+  const issues = await fetchNormalizedProjectIssues(projectPath);
 
-  return sortIssues(payload.flatMap(normalizeIssue))
-    .filter((issue) => issue.issue_type !== "epic")
+  return sortIssues(issues)
+    .filter(
+      (issue) =>
+        issue.issue_type !== "epic" &&
+        issue.status !== "closed" &&
+        (issue.status === "blocked" || (issue.blockedByCount ?? 0) > 0),
+    )
     .map((issue) => ({
       ...issue,
       blocked_by_count: issue.blockedByCount ?? 0,

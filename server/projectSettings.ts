@@ -151,24 +151,47 @@ async function summarizeProjectSettings(
     }
   }
 
-  const configuredProjects = candidates
-    .filter((candidate) => candidate.project !== null && candidate.error === null)
-    .map((candidate) => candidate.project);
+  const statsByIndex = new Map<number, IProject>();
+  const loadErrorByIndex = new Map<number, string>();
+  await Promise.all(
+    candidates.map(async (candidate, index) => {
+      if (!candidate.project || candidate.error !== null) {
+        return;
+      }
 
-  const projectsWithStats = await getProjectStats(configuredProjects, statsOptions);
-  const issueCountByPath = new Map(projectsWithStats.map((project) => [project.path, project.issueCount]));
+      try {
+        const [projectWithStats] = await getProjectStats([candidate.project], statsOptions);
+        if (projectWithStats) {
+          statsByIndex.set(index, projectWithStats);
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        loadErrorByIndex.set(index, `Failed to load Beads project: ${message}`);
+      }
+    }),
+  );
+
+  const configuredProjects = candidates.flatMap((candidate, index) => {
+    const projectWithStats = statsByIndex.get(index);
+    return candidate.error === null && projectWithStats ? [projectWithStats] : [];
+  });
 
   return {
     exists: settingsState.exists,
-    configuredProjects: projectsWithStats,
-    projects: candidates.map((candidate) => ({
-      path: candidate.path,
-      resolvedPath: candidate.resolvedPath,
-      name: candidate.project?.name ?? null,
-      issueCount: candidate.project ? issueCountByPath.get(candidate.project.path) : undefined,
-      isValid: candidate.project !== null && candidate.error === null,
-      error: candidate.error,
-    })),
+    configuredProjects,
+    projects: candidates.map((candidate, index) => {
+      const projectWithStats = statsByIndex.get(index);
+      const loadError = loadErrorByIndex.get(index) ?? null;
+      const error = candidate.error ?? loadError;
+      return {
+        path: candidate.path,
+        resolvedPath: candidate.resolvedPath,
+        name: candidate.project?.name ?? null,
+        issueCount: projectWithStats?.issueCount,
+        isValid: candidate.project !== null && error === null,
+        error,
+      };
+    }),
   };
 }
 
