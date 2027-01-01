@@ -4,7 +4,12 @@ import path from "node:path";
 
 import { createAutoMigratingBeadsCliRunner } from "./bdMigration";
 import { TtlCache } from "./cache";
-import { getIssueFromBeadsCli, runBeadsCli, type BeadsCliRunner } from "./getIssueFromBeadsCli";
+import {
+  getIssueFromBeadsCli,
+  runBeadsCli,
+  type BeadsCliExecutionResult,
+  type BeadsCliRunner,
+} from "./getIssueFromBeadsCli";
 
 export interface ICreateIssueData {
   id: string;
@@ -667,6 +672,11 @@ function summarizeIssues(issues: IIssue[], summary: IStatusSummary): IProjectSta
 
 export function setBeadsCliRunnerForTests(runner: BeadsCliRunner): void {
   beadsCliRunner = wrapBeadsCliRunner(runner);
+}
+
+/** Runs `bd` through the same injectable runner as the rest of the server. */
+export function runBeadsCliCommand(args: string[], cwd: string): Promise<BeadsCliExecutionResult> {
+  return beadsCliRunner(args, cwd);
 }
 
 export function resetBeadsCliRunnerForTests(): void {

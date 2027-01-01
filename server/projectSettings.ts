@@ -8,6 +8,7 @@ import {
   type IProject,
   type IProjectStatsOptions,
 } from "./db";
+import { ensureEventsJournalEnabled } from "./eventsJournal";
 
 export const PROJECT_SETTINGS_FILE_NAME = ".projects.json";
 
@@ -239,7 +240,14 @@ export async function addProjectSetting(settingsFilePath: string, projectPath: s
   writeProjectSettingsState(settingsFilePath, [...settingsState.entries, { path: sanitizedProjectPath }]);
   clearProjectScanCache();
 
-  return readProjectSettings(settingsFilePath);
+  const settings = await readProjectSettings(settingsFilePath);
+  const addedResolvedPath = resolveConfiguredPath(settingsFilePath, sanitizedProjectPath);
+  const addedSetting = settings.projects.find((project) => project.resolvedPath === addedResolvedPath);
+  if (addedSetting?.isValid) {
+    await ensureEventsJournalEnabled(addedSetting.resolvedPath);
+  }
+
+  return settings;
 }
 
 export async function updateProjectSetting(
@@ -262,7 +270,14 @@ export async function updateProjectSetting(
   writeProjectSettingsState(settingsFilePath, nextEntries);
   clearProjectScanCache();
 
-  return readProjectSettings(settingsFilePath);
+  const settings = await readProjectSettings(settingsFilePath);
+  const nextResolvedPath = resolveConfiguredPath(settingsFilePath, sanitizedNextPath);
+  const updatedSetting = settings.projects.find((project) => project.resolvedPath === nextResolvedPath);
+  if (updatedSetting?.isValid) {
+    await ensureEventsJournalEnabled(updatedSetting.resolvedPath);
+  }
+
+  return settings;
 }
 
 export async function removeProjectSetting(settingsFilePath: string, projectPath: string): Promise<IProjectSettings> {

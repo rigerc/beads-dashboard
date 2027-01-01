@@ -1,7 +1,7 @@
 import assert from "node:assert";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
 
 import {
   addProjectSetting,
@@ -11,6 +11,7 @@ import {
   updateProjectSetting,
 } from "../projectSettings";
 import { resetBeadsCliRunnerForTests, resetProjectCachesForTests, setBeadsCliRunnerForTests } from "../db";
+import { resetEventsJournalEnableAttemptsForTests } from "../eventsJournal";
 import type { BeadsCliExecutionResult, BeadsCliRunner } from "../getIssueFromBeadsCli";
 
 interface IRecordedCommand {
@@ -23,6 +24,7 @@ const tempPaths: string[] = [];
 afterEach(() => {
   resetBeadsCliRunnerForTests();
   resetProjectCachesForTests();
+  resetEventsJournalEnableAttemptsForTests();
 
   for (const tempPath of tempPaths.splice(0, tempPaths.length)) {
     rmSync(tempPath, { recursive: true, force: true });
@@ -88,6 +90,17 @@ function createRunner(
   };
 }
 
+function seedEventsJournalCommands(projectPath: string, outputs: Map<string, BeadsCliExecutionResult>): void {
+  outputs.set(
+    commandKey(projectPath, ["config", "get", "events-journal", "--json"]),
+    success(JSON.stringify({ key: "events-journal", location: "config.yaml", schema_version: 1, value: "false" })),
+  );
+  outputs.set(
+    commandKey(projectPath, ["config", "set", "events-journal", "true"]),
+    success("Set events-journal = true"),
+  );
+}
+
 function seedProjectCommands(
   projectPath: string,
   outputs: Map<string, BeadsCliExecutionResult>,
@@ -105,6 +118,7 @@ function seedProjectCommands(
     commandKey(projectPath, ["list", "--json", "--all", "--no-pager", "--sort", "updated", "--limit", "1"]),
     success("[]"),
   );
+  seedEventsJournalCommands(projectPath, outputs);
 }
 
 describe("projectSettings", () => {
@@ -390,5 +404,63 @@ describe("projectSettings", () => {
     const emptySettings = await readProjectSettings(settingsPath);
     assert(emptySettings.exists);
     expect(emptySettings.projects).toEqual([]);
+  });
+
+  it("enables the events journal for an added project path", async () => {
+    const rootPath = createTempRoot();
+    const alphaPath = createProjectDirectory(rootPath, "alpha");
+    const settingsPath = join(rootPath, ".projects.json");
+    const recordedCommands: IRecordedCommand[] = [];
+    const outputs = new Map<string, BeadsCliExecutionResult>();
+    seedProjectCommands(alphaPath, outputs, 1);
+    setBeadsCliRunnerForTests(createRunner(outputs, recordedCommands));
+
+    await addProjectSetting(settingsPath, "./alpha");
+
+    expect(recordedCommands.filter((command) => command.args[0] === "config")).toEqual([
+      { cwd: alphaPath, args: ["config", "get", "events-journal", "--json"] },
+      { cwd: alphaPath, args: ["config", "set", "events-journal", "true"] },
+    ]);
+  });
+
+  it("still adds a project when enabling the events journal fails", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const rootPath = createTempRoot();
+    const alphaPath = createProjectDirectory(rootPath, "alpha");
+    const settingsPath = join(rootPath, ".projects.json");
+    const recordedCommands: IRecordedCommand[] = [];
+    const outputs = new Map<string, BeadsCliExecutionResult>();
+    seedProjectCommands(alphaPath, outputs, 1);
+    outputs.set(commandKey(alphaPath, ["config", "set", "events-journal", "true"]), failure());
+    setBeadsCliRunnerForTests(createRunner(outputs, recordedCommands));
+
+    const settings = await addProjectSetting(settingsPath, "./alpha");
+
+    expect(settings.projects).toHaveLength(1);
+    expect(settings.projects[0].isValid).toBe(true);
+    expect(recordedCommands.some((command) => command.args[0] === "config")).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it("enables the events journal for the updated path and leaves the removed path alone", async () => {
+    const rootPath = createTempRoot();
+    const alphaPath = createProjectDirectory(rootPath, "alpha");
+    const betaPath = createProjectDirectory(rootPath, "beta");
+    const settingsPath = join(rootPath, ".projects.json");
+    const recordedCommands: IRecordedCommand[] = [];
+    const outputs = new Map<string, BeadsCliExecutionResult>();
+    seedProjectCommands(alphaPath, outputs, 1);
+    seedProjectCommands(betaPath, outputs, 1);
+    setBeadsCliRunnerForTests(createRunner(outputs, recordedCommands));
+
+    await addProjectSetting(settingsPath, "./alpha");
+    recordedCommands.length = 0;
+    await updateProjectSetting(settingsPath, "./alpha", "./beta");
+
+    expect(recordedCommands.filter((command) => command.args[0] === "config")).toEqual([
+      { cwd: betaPath, args: ["config", "get", "events-journal", "--json"] },
+      { cwd: betaPath, args: ["config", "set", "events-journal", "true"] },
+    ]);
   });
 });
