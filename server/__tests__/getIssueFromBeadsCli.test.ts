@@ -129,7 +129,7 @@ describe("getIssueFromBeadsCli", () => {
       id: "bd-123",
       title: "Use CLI details",
       description: "Read from bd instead of storage files",
-      status: "open",
+      status: "blocked",
       priority: 1,
       issue_type: "task",
       assignee: "Alex Gorbatchev",
@@ -192,8 +192,8 @@ describe("getIssueFromBeadsCli", () => {
           created_at: "2026-04-28T12:00:00Z",
         },
       ],
-      isReady: true,
-      blockedByCount: 0,
+      isReady: false,
+      blockedByCount: 1,
     });
   });
 
@@ -527,5 +527,80 @@ describe("getIssueFromBeadsCli", () => {
     expect(issue.children).toEqual([]);
     expect(issue.blockedByCount).toBe(0);
     expect(issue.isReady).toBe(true);
+  });
+
+  it("ignores closed blockers and non-blocking dependency types from newer bd", async () => {
+    const recordedCommands: RecordedCommand[] = [];
+    const runner = createRunner(
+      new Map([
+        [
+          "show bd-ready --json --long --include-comments",
+          {
+            exitCode: 0,
+            stdout: JSON.stringify([
+              {
+                id: "bd-ready",
+                title: "Ready work",
+                description: "",
+                status: "open",
+                priority: 2,
+                issue_type: "task",
+                assignee: null,
+                created_at: "2026-05-01T10:00:00Z",
+                updated_at: "2026-05-01T10:00:00Z",
+                closed_at: null,
+                labels: [],
+                dependencies: [
+                  {
+                    id: "bd-closed",
+                    title: "Closed blocker",
+                    status: "closed",
+                    priority: 2,
+                    dependency_type: "blocks",
+                    created_at: "2026-05-01T09:00:00Z",
+                    created_by: "alex",
+                  },
+                  {
+                    id: "bd-related",
+                    title: "Related issue",
+                    status: "open",
+                    priority: 2,
+                    dependency_type: "related",
+                    created_at: "2026-05-01T09:00:00Z",
+                    created_by: "alex",
+                  },
+                  {
+                    id: "bd-tracked",
+                    title: "Tracked issue",
+                    status: "open",
+                    priority: 2,
+                    dependency_type: "tracks",
+                    created_at: "2026-05-01T09:00:00Z",
+                    created_by: "alex",
+                  },
+                ],
+                dependency_count: 3,
+                comments: [],
+              },
+            ]),
+            stderr: "",
+          },
+        ],
+        [
+          "show bd-ready --json --long --refs",
+          { exitCode: 0, stdout: JSON.stringify({ "bd-ready": null }), stderr: "" },
+        ],
+        ["history bd-ready --json", { exitCode: 0, stdout: "[]", stderr: "" }],
+      ]),
+      recordedCommands,
+    );
+
+    const issue = await getIssueFromBeadsCli("/projects/example", "bd-ready", { includeRelated: true, runner });
+
+    assert(issue);
+    expect(issue.status).toBe("open");
+    expect(issue.blockedByCount).toBe(0);
+    expect(issue.isReady).toBe(true);
+    expect(issue.dependencies?.map((dependency) => dependency.type)).toEqual(["blocks", "related", "tracks"]);
   });
 });

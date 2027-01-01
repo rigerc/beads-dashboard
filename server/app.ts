@@ -8,7 +8,7 @@ import http from "http";
 import { WebSocketServer, WebSocket } from "ws";
 import {
   scanForProjects,
-  getProjectStats,
+  getAvailableProjectStats,
   getProjectIssues,
   getAllIssues,
   updateIssueStatus,
@@ -101,7 +101,7 @@ export async function loadProjects(): Promise<IProject[]> {
   // Only check that the file exists here: readProjectSettings would run every bd command a second time.
   const projects = projectSettingsFileExists(PROJECT_SETTINGS_PATH)
     ? await getConfiguredProjects(PROJECT_SETTINGS_PATH)
-    : await getProjectStats(await scanForProjects(ROOT_DIR));
+    : await getAvailableProjectStats(await scanForProjects(ROOT_DIR));
   return attachProjectIcons(projects);
 }
 

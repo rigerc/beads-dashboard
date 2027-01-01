@@ -1,7 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { clearProjectScanCache, getProjectStats, scanProjectDirectoryCached, type IProject, type IProjectStatsOptions } from "./db";
+import {
+  clearProjectScanCache,
+  getProjectStats,
+  scanProjectDirectoryCached,
+  type IProject,
+  type IProjectStatsOptions,
+} from "./db";
 
 export const PROJECT_SETTINGS_FILE_NAME = ".projects.json";
 
@@ -107,17 +113,19 @@ async function summarizeProjectSettings(
   statsOptions: IProjectStatsOptions = {},
 ): Promise<IProjectSettingsSummary> {
   const settingsState = readProjectSettingsState(settingsFilePath);
-  const candidates: IResolvedProjectCandidate[] = await Promise.all(settingsState.entries.map(async (entry) => {
-    const resolvedPath = resolveConfiguredPath(settingsFilePath, entry.path);
-    const project = await scanProjectDirectoryCached(resolvedPath);
+  const candidates: IResolvedProjectCandidate[] = await Promise.all(
+    settingsState.entries.map(async (entry) => {
+      const resolvedPath = resolveConfiguredPath(settingsFilePath, entry.path);
+      const project = await scanProjectDirectoryCached(resolvedPath);
 
-    return {
-      path: entry.path,
-      resolvedPath,
-      project,
-      error: project ? null : "No Beads project found by bd at the configured path.",
-    };
-  }));
+      return {
+        path: entry.path,
+        resolvedPath,
+        project,
+        error: project ? null : "No Beads project found by bd at the configured path.",
+      };
+    }),
+  );
 
   const candidateIndexesByName = new Map<string, number[]>();
   for (const [index, candidate] of candidates.entries()) {
@@ -142,24 +150,47 @@ async function summarizeProjectSettings(
     }
   }
 
-  const configuredProjects = candidates
-    .filter((candidate) => candidate.project !== null && candidate.error === null)
-    .map((candidate) => candidate.project);
+  const statsByIndex = new Map<number, IProject>();
+  const loadErrorByIndex = new Map<number, string>();
+  await Promise.all(
+    candidates.map(async (candidate, index) => {
+      if (!candidate.project || candidate.error !== null) {
+        return;
+      }
 
-  const projectsWithStats = await getProjectStats(configuredProjects, statsOptions);
-  const issueCountByPath = new Map(projectsWithStats.map((project) => [project.path, project.issueCount]));
+      try {
+        const [projectWithStats] = await getProjectStats([candidate.project], statsOptions);
+        if (projectWithStats) {
+          statsByIndex.set(index, projectWithStats);
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        loadErrorByIndex.set(index, `Failed to load Beads project: ${message}`);
+      }
+    }),
+  );
+
+  const configuredProjects = candidates.flatMap((candidate, index) => {
+    const projectWithStats = statsByIndex.get(index);
+    return candidate.error === null && projectWithStats ? [projectWithStats] : [];
+  });
 
   return {
     exists: settingsState.exists,
-    configuredProjects: projectsWithStats,
-    projects: candidates.map((candidate) => ({
-      path: candidate.path,
-      resolvedPath: candidate.resolvedPath,
-      name: candidate.project?.name ?? null,
-      issueCount: candidate.project ? issueCountByPath.get(candidate.project.path) : undefined,
-      isValid: candidate.project !== null && candidate.error === null,
-      error: candidate.error,
-    })),
+    configuredProjects,
+    projects: candidates.map((candidate, index) => {
+      const projectWithStats = statsByIndex.get(index);
+      const loadError = loadErrorByIndex.get(index) ?? null;
+      const error = candidate.error ?? loadError;
+      return {
+        path: candidate.path,
+        resolvedPath: candidate.resolvedPath,
+        name: candidate.project?.name ?? null,
+        issueCount: projectWithStats?.issueCount,
+        isValid: candidate.project !== null && error === null,
+        error,
+      };
+    }),
   };
 }
 
