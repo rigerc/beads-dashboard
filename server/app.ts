@@ -54,7 +54,13 @@ import { getIssueFromBeadsCli } from "./getIssueFromBeadsCli";
 import { getIssueGitDiff } from "./gitDiff";
 import { getServableProjectIcon } from "./projectIcons";
 import { RefreshableLoader } from "./cache";
-import { parseWatchMessage, ProjectChangeMonitor, resolveLivePollInterval } from "./changeMonitor";
+import {
+  parseWatchMessage,
+  ProjectChangeMonitor,
+  resolveLivePollInterval,
+  resolveReconcileInterval,
+} from "./changeMonitor";
+import { ensureEventsJournalEnabled, readEventsJournal } from "./eventsJournal";
 
 export const app = express();
 const HOST = process.env.HOST || "0.0.0.0";
@@ -99,9 +105,14 @@ const projectsLoader = new RefreshableLoader<IProject[]>({
 
 export async function loadProjects(): Promise<IProject[]> {
   // Only check that the file exists here: readProjectSettings would run every bd command a second time.
-  const projects = projectSettingsFileExists(PROJECT_SETTINGS_PATH)
+  const settingsExist = projectSettingsFileExists(PROJECT_SETTINGS_PATH);
+  const projects = settingsExist
     ? await getConfiguredProjects(PROJECT_SETTINGS_PATH)
     : await getProjectStats(await scanForProjects(ROOT_DIR));
+  if (settingsExist) {
+    // Configured projects are reconciled once per process; failures fall back to snapshot polling.
+    await Promise.all(projects.map((project) => ensureEventsJournalEnabled(project.path)));
+  }
   return attachProjectIcons(projects);
 }
 
@@ -819,12 +830,14 @@ const polledLastUpdatedAt = new Map<string, string | undefined>();
 // Mutations made here are broadcast directly; polling catches the ones made with `bd` elsewhere.
 const changeMonitor = new ProjectChangeMonitor<IProject>({
   intervalMs: resolveLivePollInterval(process.env.LIVE_POLL_INTERVAL_MS),
+  reconcileIntervalMs: resolveReconcileInterval(process.env.LIVE_RECONCILE_INTERVAL_MS),
   listProjects: () => projectsCache,
-  readSignature: async (projectPath) => {
+  snapshot: async (projectPath) => {
     const snapshot = await getProjectChangeSnapshot(projectPath);
     polledLastUpdatedAt.set(projectPath, snapshot.lastUpdatedAt);
-    return snapshot.signature;
+    return snapshot;
   },
+  readJournal: (projectPath, since, limit) => readEventsJournal(projectPath, since, limit),
   onChange: async (project) => {
     await refreshProjectAfterMutation(project);
     const cachedProject = projectsCache.find((entry) => entry.path === project.path);
