@@ -41,7 +41,7 @@ React + Vite frontend with an Express/WebSocket backend for browsing Beads proje
 - Copy issue IDs through `src/lib/clipboard.ts` (`copyIssueId`), which centralizes the toast and the non-secure-context fallback. Never nest a copy button inside an issue row or card button; use the sibling row control, the card menu, or the `c` shortcut.
 - Mobile touch targets: use the `.touch-target` utility when a small icon button must keep its compact box (44 px `::after` hit area) and a real `size-11 md:size-6` box where the layout can absorb it. Keep sideways-scrolling strips on `.scroll-fade-x` so cut-off content reads as scrollable.
 - Live updates come from `server/changeMonitor.ts`, which polls through the `bd` CLI (`LIVE_POLL_INTERVAL_MS`) only the projects WebSocket clients report as viewed (`watch-projects`, sent by `useLiveUpdates`). Do not widen polling to all projects.
-- Keep issue detail reads routed through `server/getIssueFromBeadsCli.ts`, which runs `bd show --json --long` from the configured project path.
+- Keep issue detail reads routed through `server/getIssueFromBeadsCli.ts`, which runs `bd show --json --long --include-comments` from the configured project path so newer `bd` versions return comment bodies.
 - Keep backend tests adjacent to the backend code under `server/__tests__/`. The canonical CLI-backed project source coverage is `server/__tests__/db.test.ts`.
 
 ## Documentation maintenance
@@ -67,7 +67,7 @@ React + Vite frontend with an Express/WebSocket backend for browsing Beads proje
 - `Unexpected token '<'` while parsing an `/api/*` response means the browser got HTML instead of API JSON. The usual causes are the UI running without the API, or a mis-set `VITE_API_BASE_URL` that points at the frontend origin.
 - Remote/LAN access requires the Vite hostname to be explicitly allowed through `ALLOWED_HOSTS` in `.env`. Do not bypass this by setting `allowedHosts: true`.
 - If the dashboard reports `Found 0 projects`, verify the `bd` CLI is installed on `PATH` and can run `bd where --json` from the configured project path or automatic discovery root.
-- If issue detail panels fail while issue lists still load, verify `bd show <issue-id> --json --long` works from the configured project path.
+- If issue detail panels fail while issue lists still load, verify `bd show <issue-id> --json --long --include-comments` works from the configured project path.
 - The npm package name `beads-dashboard` already exists on the public registry. Before publishing, verify package ownership or choose an owned package name; otherwise `npx beads-dashboard` will resolve to someone else’s published package.
 
 ## Boundaries

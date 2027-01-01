@@ -480,6 +480,13 @@ function isIssueNotFound(stderr: string): boolean {
   return stderr.toLowerCase().includes("not found");
 }
 
+function isUnsupportedIncludeCommentsFlag(stderr: string): boolean {
+  return (
+    /unknown flag|flag provided but not defined|unknown shorthand flag/i.test(stderr) &&
+    stderr.includes("--include-comments")
+  );
+}
+
 export async function runBeadsCli(args: BeadsCliCommandArgs, cwd: string): Promise<BeadsCliExecutionResult> {
   const subprocess = Bun.spawn({
     cmd: ["bd", ...args],
@@ -511,7 +518,16 @@ export async function getIssueFromBeadsCli(
 ): Promise<IIssue | null> {
   const includeRelated = options.includeRelated === true;
   const runner = options.runner || runBeadsCli;
-  const result = await runner(["show", issueId, "--json", "--long"], projectPath);
+  const showArgs = ["show", issueId, "--json", "--long"];
+  if (includeRelated) {
+    // Newer bd versions omit comment bodies from JSON unless explicitly requested.
+    showArgs.push("--include-comments");
+  }
+  let result = await runner(showArgs, projectPath);
+  if (includeRelated && result.exitCode !== 0 && isUnsupportedIncludeCommentsFlag(result.stderr)) {
+    // Older bd releases include comments by default and do not recognize this flag.
+    result = await runner(["show", issueId, "--json", "--long"], projectPath);
+  }
 
   if (result.exitCode !== 0) {
     if (isIssueNotFound(result.stderr)) {

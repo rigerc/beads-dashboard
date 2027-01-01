@@ -27,7 +27,7 @@ describe("getIssueFromBeadsCli", () => {
     const runner = createRunner(
       new Map([
         [
-          "show bd-123 --json --long",
+          "show bd-123 --json --long --include-comments",
           {
             exitCode: 0,
             stdout: JSON.stringify([
@@ -63,6 +63,7 @@ describe("getIssueFromBeadsCli", () => {
                     created_by: "Alex Gorbatchev",
                   },
                 ],
+                comment_count: 1,
                 comments: [
                   {
                     id: "comment-1",
@@ -120,7 +121,7 @@ describe("getIssueFromBeadsCli", () => {
 
     assert(issue);
     expect(recordedCommands).toEqual([
-      { cwd: projectPath, args: ["show", "bd-123", "--json", "--long"] },
+      { cwd: projectPath, args: ["show", "bd-123", "--json", "--long", "--include-comments"] },
       { cwd: projectPath, args: ["show", "bd-123", "--json", "--long", "--refs"] },
       { cwd: projectPath, args: ["history", "bd-123", "--json"] },
     ]);
@@ -218,12 +219,73 @@ describe("getIssueFromBeadsCli", () => {
     expect(issue).toBeNull();
   });
 
+  it("falls back when an older bd does not support --include-comments", async () => {
+    const recordedCommands: RecordedCommand[] = [];
+    const projectPath = "/projects/legacy";
+    const runner = createRunner(
+      new Map([
+        [
+          "show bd-legacy --json --long --include-comments",
+          {
+            exitCode: 2,
+            stdout: "",
+            stderr: "Error: unknown flag: --include-comments",
+          },
+        ],
+        [
+          "show bd-legacy --json --long",
+          {
+            exitCode: 0,
+            stdout: JSON.stringify([
+              {
+                id: "bd-legacy",
+                title: "Legacy bd",
+                status: "open",
+                priority: 2,
+                issue_type: "task",
+                created_at: "2026-04-28T14:00:00Z",
+                updated_at: "2026-04-28T14:00:00Z",
+                comments: [
+                  {
+                    id: "comment-legacy",
+                    issue_id: "bd-legacy",
+                    author: "Alex",
+                    text: "Still available by default",
+                    created_at: "2026-04-28T14:01:00Z",
+                  },
+                ],
+              },
+            ]),
+            stderr: "",
+          },
+        ],
+        [
+          "show bd-legacy --json --long --refs",
+          { exitCode: 0, stdout: JSON.stringify({ "bd-legacy": null }), stderr: "" },
+        ],
+        ["history bd-legacy --json", { exitCode: 0, stdout: "[]", stderr: "" }],
+      ]),
+      recordedCommands,
+    );
+
+    const issue = await getIssueFromBeadsCli(projectPath, "bd-legacy", { includeRelated: true, runner });
+
+    assert(issue);
+    expect(issue.comments?.[0]?.text).toBe("Still available by default");
+    expect(recordedCommands.map(({ args }) => args)).toEqual([
+      ["show", "bd-legacy", "--json", "--long", "--include-comments"],
+      ["show", "bd-legacy", "--json", "--long"],
+      ["show", "bd-legacy", "--json", "--long", "--refs"],
+      ["history", "bd-legacy", "--json"],
+    ]);
+  });
+
   it("loads related issue details from enveloped bd JSON", async () => {
     const recordedCommands: RecordedCommand[] = [];
     const runner = createRunner(
       new Map([
         [
-          "show bd-envelope --json --long",
+          "show bd-envelope --json --long --include-comments",
           {
             exitCode: 0,
             stdout: JSON.stringify({
@@ -281,7 +343,7 @@ describe("getIssueFromBeadsCli", () => {
 
     assert(issue);
     expect(recordedCommands).toEqual([
-      { cwd: "/projects/example", args: ["show", "bd-envelope", "--json", "--long"] },
+      { cwd: "/projects/example", args: ["show", "bd-envelope", "--json", "--long", "--include-comments"] },
       { cwd: "/projects/example", args: ["show", "bd-envelope", "--json", "--long", "--refs"] },
       { cwd: "/projects/example", args: ["history", "bd-envelope", "--json"] },
     ]);
@@ -312,7 +374,7 @@ describe("getIssueFromBeadsCli", () => {
     const runner = createRunner(
       new Map([
         [
-          "show bd-epic --json --long",
+          "show bd-epic --json --long --include-comments",
           {
             exitCode: 0,
             stdout: JSON.stringify([
@@ -401,7 +463,7 @@ describe("getIssueFromBeadsCli", () => {
     const runner = createRunner(
       new Map([
         [
-          "show bd-epic.1 --json --long",
+          "show bd-epic.1 --json --long --include-comments",
           {
             exitCode: 0,
             stdout: JSON.stringify([

@@ -94,8 +94,9 @@ The dashboard treats the `bd` CLI as the Beads data source. Project discovery ru
 directories. Issue lists, detail panels, statistics, labels, and mutations run the relevant `bd` commands from the
 configured project path.
 
-The server does not read Beads storage files directly. If a path does not work with `bd where --json`, the dashboard
-does not treat it as a supported project.
+Issue detail reads use `bd show --json --long --include-comments`; newer `bd` versions omit comment bodies from JSON
+unless `--include-comments` is explicitly passed. The server does not read Beads storage files directly. If a path does
+not work with `bd where --json`, the dashboard does not treat it as a supported project.
 
 To avoid spawning `bd` on every request, the server caches project-level data: the project list for 30 seconds
 (concurrent requests share a reload, and `GET /api/projects?refresh=1` forces one), each project's status summary for
